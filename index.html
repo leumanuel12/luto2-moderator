@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <!-- Only this page's files, the pinned supabase-js build and the Luto2 Supabase project. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self'; font-src 'self'; img-src 'self' https://pisubqmiiqojcuqoyefk.supabase.co; connect-src https://pisubqmiiqojcuqoyefk.supabase.co; base-uri 'none'; form-action 'none'">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#B02010">
+  <title>Luto2 moderation</title>
+  <link rel="icon" type="image/png" href="images/icon.png">
+  <link rel="preload" href="fonts/Manrope_400Regular.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="preload" href="fonts/Manrope_600SemiBold.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <!-- supabase-js 2.120.0, pinned and checked against its hash. -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"
+    integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV"
+    crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="brandbar">
+    <div class="brandbar-inner">
+      <h1 class="brand">
+        <img src="images/logo-white.png" alt="Luto2" width="88" height="34">
+        <span class="brand-label">Moderation</span>
+      </h1>
+      <div class="account" id="account" hidden>
+        <span id="who"></span>
+        <button type="button" id="sign-out" class="on-brand">Sign out</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <p id="status" class="status" role="status" aria-live="polite"></p>
+
+    <section id="login" class="card login" aria-labelledby="login-title" hidden>
+      <h2 id="login-title">Moderator sign in</h2>
+      <p class="hint">Use your Luto2 account. Only moderator accounts can use this page.</p>
+      <form id="login-form">
+        <label for="identifier">Username or email</label>
+        <input id="identifier" name="username" type="text" autocomplete="username"
+          autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" required>
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" autocomplete="current-password"
+          enterkeyhint="done" required>
+        <label class="inline"><input type="checkbox" id="show-password"> Show password</label>
+        <button type="submit" id="sign-in">Sign in</button>
+        <p id="login-error" class="error" role="alert"></p>
+      </form>
+    </section>
+
+    <section id="queue" aria-labelledby="queue-title" hidden>
+      <div class="toolbar">
+        <h2 id="queue-title">Reports</h2>
+        <div class="filters" role="radiogroup" aria-label="Which reports">
+          <label class="chip"><input type="radio" name="status" value="open" checked> Open</label>
+          <label class="chip"><input type="radio" name="status" value="dismissed"> Dismissed</label>
+          <label class="chip"><input type="radio" name="status" value="removed"> Removed</label>
+        </div>
+        <button type="button" id="refresh" class="secondary">Refresh</button>
+      </div>
+      <p id="summary" class="summary"></p>
+      <div id="groups"></div>
+    </section>
+  </main>
+
+  <dialog id="confirm-delete" aria-labelledby="confirm-title" closedby="closerequest">
+    <h1 id="confirm-title">Delete this recipe?</h1>
+    <p id="confirm-body"></p>
+    <p class="hint">This cannot be undone.</p>
+    <form method="dialog" class="dialog-actions">
+      <button value="delete" class="danger">Delete recipe</button>
+      <button value="cancel" class="secondary" autofocus>Cancel</button>
+    </form>
+  </dialog>
+
+  <!-- One reported recipe per row; opening one closes the others (name). -->
+  <template id="group-template">
+    <details class="group" name="reported-recipe">
+      <summary>
+        <span class="summary-text">
+          <span class="title"></span>
+          <span class="meta byline"></span>
+        </span>
+        <span class="badge"></span>
+      </summary>
+      <div class="group-body">
+        <p class="meta counts"></p>
+        <div class="group-actions"></div>
+        <div class="recipe"></div>
+        <h3>Reports</h3>
+        <ul class="reports"></ul>
+      </div>
+    </details>
+  </template>
+</body>
+</html>
