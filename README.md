@@ -38,4 +38,4 @@ To revoke: `delete from private.moderators where user_id = '<id>';`. Each action
 
 ## Pointing at another project
 
-`SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` at the top of `app.js`, and the Supabase host in the CSP in `index.html`. The page currently targets **staging** (`pisubqmiiqojcuqoyefk`).
+`SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` at the top of `app.js`, and the Supabase host in the CSP in `index.html`. The page currently targets **production** (`ornggpcmwqjkabcqdolp`). Staging is `pisubqmiiqojcuqoyefk`: to moderate staging, change these three places in a local copy and open it from a local web server.

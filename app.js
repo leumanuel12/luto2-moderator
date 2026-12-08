@@ -3,8 +3,8 @@
 // (supabase/migrations/*_moderators.sql and the moderate-recipe function).
 // All recipe and report text is written with textContent, never as HTML.
 
-const SUPABASE_URL = 'https://pisubqmiiqojcuqoyefk.supabase.co';
-const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_XaD0_Jro0yd2J3F9YmivDQ_1Gi4VLOE';
+const SUPABASE_URL = 'https://ornggpcmwqjkabcqdolp.supabase.co';
+const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_oiSuhYL1N8zjgsGPnRUOZg_ZNcVaedm';
 const PHOTO_LINK_SECONDS = 300;
 
 // The session lives only as long as this browser tab.
