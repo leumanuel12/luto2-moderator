@@ -29,6 +29,8 @@
       </h1>
       <div class="account" id="account" hidden>
         <span id="who"></span>
+        <!-- Shown only to the admin; the server refuses everyone else anyway. -->
+        <button type="button" id="assign-mods" class="on-brand" hidden>Assign mods</button>
         <button type="button" id="sign-out" class="on-brand">Sign out</button>
       </div>
     </div>
@@ -74,6 +76,29 @@
     <p class="hint">This cannot be undone.</p>
     <form method="dialog" class="dialog-actions">
       <button value="delete" class="danger">Delete recipe</button>
+      <button value="cancel" class="secondary" autofocus>Cancel</button>
+    </form>
+  </dialog>
+
+  <!-- Admin only: every registered account, with assign and unassign. -->
+  <dialog id="mods-dialog" class="mods" aria-labelledby="mods-title" aria-describedby="mods-hint" closedby="any">
+    <h1 id="mods-title">Assign mods</h1>
+    <p id="mods-hint" class="hint">Moderators can see every report on this page, dismiss reports and delete reported recipes. The admin is always a moderator.</p>
+    <label for="mods-search">Search accounts</label>
+    <input id="mods-search" type="search" placeholder="Username or display name" maxlength="40"
+      autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" autofocus>
+    <p id="mods-status" class="meta" role="status" aria-live="polite"></p>
+    <ul id="accounts" class="accounts" aria-label="Accounts"></ul>
+    <form method="dialog" class="dialog-actions">
+      <button value="close" class="secondary">Close</button>
+    </form>
+  </dialog>
+
+  <dialog id="confirm-mod" aria-labelledby="confirm-mod-title" closedby="closerequest">
+    <h1 id="confirm-mod-title"></h1>
+    <p id="confirm-mod-body"></p>
+    <form method="dialog" class="dialog-actions">
+      <button value="confirm" id="confirm-mod-action"></button>
       <button value="cancel" class="secondary" autofocus>Cancel</button>
     </form>
   </dialog>

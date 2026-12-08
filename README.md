@@ -7,6 +7,7 @@ A static web page where a Luto2 moderator reviews recipe reports: it lists repor
 The page is public. It holds only the project's publishable key and is useless without a moderator login. Every moderator power is checked on the server:
 
 - `supabase/migrations/20261208065449_moderators.sql` adds `private.moderators`, the moderator-only RPCs (`is_moderator`, `moderator_reports`, `moderator_dismiss_report`) and a Storage policy that lets moderators sign links to photos of reported recipes.
+- `supabase/migrations/20261208085040_moderator_admins.sql` adds `private.admins` and the admin-only RPCs behind "Assign mods" (`is_admin`, `admin_accounts`, `admin_set_moderator`). An admin is always a moderator.
 - `supabase/functions/moderate-recipe` deletes a recipe. It checks the caller's session and moderator status, removes the photos in `recipe-photos/<owner>/<recipe>/` with the admin client, then calls `moderator_remove_recipe` (service role only). That function marks the open reports `removed` and deletes the recipe.
 
 Never put the service-role or secret key in this page.
@@ -25,9 +26,22 @@ There is no build step. To try it locally, serve the folder over `http://localho
 
 A moderator signs in with their Luto2 username (through the `username-login` function) or email and password. The session is kept in `sessionStorage`, so it ends when the tab closes. "Sign out" ends only this tab's session (`scope: 'local'`), not the moderator's phone app. A signed-in account that is not a moderator is signed out at once.
 
-## Granting a moderator
+## Assign mods (admin only)
 
-Only someone with database access can grant moderator rights. Run this in the Supabase SQL editor or through the Supabase MCP:
+The admin (`luto2admin` on staging and production) sees an **Assign mods** button in the header. It opens a popup listing every registered account (username, display name, join date; never emails), moderators first, with a search by part of the username or display name. Each account has **Assign** or **Unassign**, behind a confirmation. The admin itself shows an Admin badge and cannot be unassigned. The list shows 100 accounts at a time; search to narrow it.
+
+Other moderators never see the button, and the server refuses the admin functions to anyone not in `private.admins`. Each assign and unassign is logged in `private.moderation_actions` (`grant_moderator` / `revoke_moderator`, with `target_user_id`). A moderator who is unassigned while the page is open is signed out at their next action.
+
+The admin role itself is granted only with database access:
+
+```sql
+insert into private.admins (user_id, note)
+select id, '<who and when>' from public.profiles where username = '<username>';
+```
+
+## Granting a moderator with SQL
+
+The admin normally uses Assign mods. With database access, a moderator can also be granted in the Supabase SQL editor or through the Supabase MCP:
 
 ```sql
 insert into private.moderators (user_id, note)

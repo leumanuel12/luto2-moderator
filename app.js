@@ -1,7 +1,9 @@
 // Luto2 moderator tool. A public page: it holds only the project's
 // publishable key, and every moderator power is checked by the server
 // (supabase/migrations/*_moderators.sql and the moderate-recipe function).
-// All recipe and report text is written with textContent, never as HTML.
+// All recipe, report and account text is written with textContent, never
+// as HTML. "Assign mods" is shown only to the admin (private.admins), and the
+// server refuses its functions to everyone else.
 
 const SUPABASE_URL = 'https://ornggpcmwqjkabcqdolp.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_oiSuhYL1N8zjgsGPnRUOZg_ZNcVaedm';
@@ -30,7 +32,12 @@ const errorMessages = {
   recipe_not_found: 'That recipe no longer exists. The list has been refreshed.',
   remove_failed: 'The recipe could not be deleted. Nothing was removed from the list; try again.',
   network: 'Could not reach Luto2. Check the connection and try again.',
+  not_admin: 'Only the admin can assign moderators.',
+  target_is_admin: 'The admin is always a moderator and cannot be unassigned.',
+  account_not_found: 'That account no longer exists. The list has been refreshed.',
 };
+
+const ACCOUNT_LIMIT = 100;
 
 const $ = (id) => document.getElementById(id);
 const when = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -96,7 +103,14 @@ async function isModerator() {
   return !error && data === true;
 }
 
+async function isAdmin() {
+  const { data, error } = await db.rpc('is_admin');
+  return !error && data === true;
+}
+
 function showLogin(message = '') {
+  closeMods();
+  $('assign-mods').hidden = true;
   $('queue').hidden = true;
   $('account').hidden = true;
   $('login').hidden = false;
@@ -115,6 +129,7 @@ async function showQueue(session) {
   $('login').hidden = true;
   $('account').hidden = false;
   $('queue').hidden = false;
+  $('assign-mods').hidden = !(await isAdmin());
   await loadReports();
 }
 
@@ -422,6 +437,142 @@ for (const radio of document.querySelectorAll('input[name="status"]')) {
   });
 }
 $('refresh').addEventListener('click', () => loadReports());
+
+// ------------------------------------------------------------ assign mods
+
+let accountsRequest = 0;
+let searchTimer;
+let modsBusy = false;
+
+function modsSay(message, tone = '') {
+  const status = $('mods-status');
+  status.textContent = message;
+  status.className = tone ? `status ${tone}` : 'meta';
+}
+
+function closeMods() {
+  clearTimeout(searchTimer);
+  for (const id of ['confirm-mod', 'mods-dialog']) {
+    const dialog = $(id);
+    if (dialog.open) dialog.close();
+  }
+}
+
+// The admin lost the role, or the session ended: leave the popup and hide
+// the button, or sign out if this account is no longer a moderator either.
+async function handleAdminError(code) {
+  if (code === 'not_admin') {
+    closeMods();
+    $('assign-mods').hidden = true;
+    say(messageFor(code), 'error');
+    if (!(await isModerator())) {
+      await signOutHere();
+      showLogin(messageFor('not_moderator'));
+      say('');
+    }
+    return true;
+  }
+  return false;
+}
+
+async function loadAccounts() {
+  const request = ++accountsRequest;
+  const search = $('mods-search').value.trim();
+  modsSay(search ? 'Searching…' : 'Loading accounts…');
+  const { data, error } = await db.rpc('admin_accounts', { p_search: search, p_limit: ACCOUNT_LIMIT });
+  // A newer search was started while this one was on its way.
+  if (request !== accountsRequest) return;
+  if (error) {
+    const code = await errorCode(error);
+    if (!(await handleAdminError(code))) modsSay(messageFor(code), 'error');
+    return;
+  }
+  $('accounts').replaceChildren(...data.map(renderAccount));
+  const total = data[0]?.total_matches ?? 0;
+  const noun = total === 1 ? 'account' : 'accounts';
+  const mods = data.filter((row) => row.is_moderator).length;
+  if (total === 0) {
+    modsSay(search ? `No accounts match “${search}”.` : 'No accounts yet.');
+  } else if (total > data.length) {
+    modsSay(`Showing ${data.length} of ${total} ${noun}. Search to narrow the list.`);
+  } else {
+    const modNote = mods ? ` · ${mods} moderator${mods === 1 ? '' : 's'}` : '';
+    modsSay(`${total} ${noun}${search ? ' found' : ''}${modNote}.`);
+  }
+}
+
+function renderAccount(row) {
+  const item = el('li', null, 'account-row');
+  const info = el('div', null, 'account-info');
+  info.append(el('span', row.display_name, 'name'));
+  const since = row.is_moderator ? ` · moderator since ${formatDate(row.moderator_since)}` : '';
+  info.append(el('span', `@${row.username} · joined ${formatDate(row.joined_at)}${since}`, 'meta'));
+  item.append(info);
+  if (row.is_admin) {
+    item.append(el('span', 'Admin', 'badge admin'));
+    return item;
+  }
+  if (row.is_moderator) item.append(el('span', 'Moderator', 'badge'));
+  const button = el('button', row.is_moderator ? 'Unassign' : 'Assign', row.is_moderator ? 'secondary' : '');
+  button.type = 'button';
+  button.setAttribute('aria-label', `${row.is_moderator ? 'Unassign' : 'Assign'} @${row.username} as moderator`);
+  button.addEventListener('click', () => confirmModerator(row, !row.is_moderator));
+  item.append(button);
+  return item;
+}
+
+function confirmModerator(row, assign) {
+  const dialog = $('confirm-mod');
+  $('confirm-mod-title').textContent = assign
+    ? `Make @${row.username} a moderator?`
+    : `Remove @${row.username} as a moderator?`;
+  $('confirm-mod-body').textContent = assign
+    ? `${row.display_name} will be able to sign in here, see every report and the reporters' usernames, dismiss reports and delete reported recipes.`
+    : `${row.display_name} will no longer be able to use this page. If they have it open, they are signed out at their next action.`;
+  const action = $('confirm-mod-action');
+  action.textContent = assign ? 'Assign' : 'Unassign';
+  action.className = assign ? '' : 'danger';
+  dialog.returnValue = '';
+  dialog.onclose = () => {
+    const choice = dialog.returnValue;
+    dialog.returnValue = '';
+    if (choice === 'confirm') setModerator(row, assign);
+  };
+  dialog.showModal();
+}
+
+async function setModerator(row, assign) {
+  if (modsBusy) return;
+  modsBusy = true;
+  modsSay(assign ? `Assigning @${row.username}…` : `Unassigning @${row.username}…`);
+  const { error } = await db.rpc('admin_set_moderator', { p_user_id: row.user_id, p_moderator: assign });
+  modsBusy = false;
+  if (error) {
+    const code = await errorCode(error);
+    if (await handleAdminError(code)) return;
+    await loadAccounts();
+    modsSay(messageFor(code), 'error');
+    return;
+  }
+  await loadAccounts();
+  // The row's button was redrawn; put focus back where the admin was working.
+  if ($('mods-dialog').open) $('mods-search').focus();
+  modsSay(
+    assign ? `@${row.username} is now a moderator.` : `@${row.username} is no longer a moderator.`,
+    'ok',
+  );
+}
+
+$('assign-mods').addEventListener('click', () => {
+  $('mods-search').value = '';
+  $('accounts').replaceChildren();
+  $('mods-dialog').showModal();
+  loadAccounts();
+});
+$('mods-search').addEventListener('input', () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(loadAccounts, 250);
+});
 
 // ---------------------------------------------------------------- start
 
