@@ -1,6 +1,7 @@
 // Luto2 moderator tool. A public page: it holds only the project's
 // publishable key, and every moderator power is checked by the server
-// (supabase/migrations/*_moderators.sql and the moderate-recipe function).
+// (supabase/migrations/*_moderators.sql, *_comment_reports_and_notifications.sql
+// and the moderate-recipe function). It lists recipe reports or comment reports.
 // All recipe, report and account text is written with textContent, never
 // as HTML. "Assign mods" is shown only to the admin (private.admins), and the
 // server refuses its functions to everyone else.
@@ -30,6 +31,8 @@ const errorMessages = {
   not_signed_in: 'Your session has ended. Sign in again.',
   report_not_open: 'That report was already resolved. The list has been refreshed.',
   recipe_not_found: 'That recipe no longer exists. The list has been refreshed.',
+  comment_not_found: 'That comment no longer exists. The list has been refreshed.',
+  comments_unavailable: 'Comment reports are not set up on this Supabase project yet.',
   remove_failed: 'The recipe could not be deleted. Nothing was removed from the list; try again.',
   network: 'Could not reach Luto2. Check the connection and try again.',
   not_admin: 'Only the admin can assign moderators.',
@@ -44,6 +47,8 @@ const when = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle
 const formatDate = (iso) => (iso ? when.format(new Date(iso)) : '');
 
 let currentStatus = 'open';
+// 'recipes' or 'comments': which kind of report the queue lists.
+let currentKind = 'recipes';
 let busy = false;
 
 function say(message, tone = '') {
@@ -68,6 +73,8 @@ async function errorCode(error) {
     }
   }
   if (error.name === 'FunctionsFetchError' || error.message === 'Failed to fetch') return 'network';
+  // PostgREST: the function does not exist on this project (no migration yet).
+  if (error.code === 'PGRST202') return 'comments_unavailable';
   if (error.code === 'invalid_credentials') return 'invalid_credentials';
   if (error.status === 429) return 'rate_limited';
   return error.message ?? 'unknown';
@@ -192,6 +199,7 @@ function groupByRecipe(rows) {
 }
 
 async function loadReports() {
+  if (currentKind === 'comments') return loadCommentReports();
   say('Loading reports…');
   const { data, error } = await db.rpc('moderator_reports', { p_status: currentStatus, p_limit: 500 });
   if (error) {
@@ -219,6 +227,161 @@ async function loadReports() {
   say('');
   const reopen = wasOpen && document.querySelector(`#groups details[data-key="${CSS.escape(wasOpen)}"]`);
   if (reopen) reopen.open = true;
+}
+
+// ------------------------------------------------------- comment reports
+
+// A deleted comment has no id left; its reports keep the text, author and
+// recipe, so those group them instead.
+function commentKey(row) {
+  return row.comment_id ?? `gone:${row.comment_author_id ?? ''}:${row.recipe_id ?? ''}:${row.comment_body}`;
+}
+
+async function loadCommentReports() {
+  say('Loading comment reports…');
+  const { data, error } = await db.rpc('moderator_comment_reports', { p_status: currentStatus, p_limit: 500 });
+  if (error) {
+    const code = await errorCode(error);
+    if (code === 'not_moderator') {
+      await signOutHere();
+      showLogin(messageFor(code));
+      say('');
+      return;
+    }
+    $('groups').replaceChildren();
+    $('summary').textContent = '';
+    say(messageFor(code), 'error');
+    return;
+  }
+  const groups = new Map();
+  for (const row of data) {
+    const key = commentKey(row);
+    if (!groups.has(key)) groups.set(key, { comment: row, reports: [] });
+    groups.get(key).reports.push(row);
+  }
+  const count = groups.size;
+  const noun = data.length === 1 ? 'report' : 'reports';
+  $('summary').textContent =
+    data.length === 0
+      ? `No ${currentStatus} comment reports.`
+      : `${data.length} ${currentStatus} ${noun} on ${count} comment${count === 1 ? '' : 's'}` +
+        (data.length >= 500 ? ' (showing the newest 500).' : '.');
+  const wasOpen = document.querySelector('#groups details[open]')?.dataset.key;
+  $('groups').replaceChildren(...[...groups.values()].map(renderCommentGroup));
+  say('');
+  const reopen = wasOpen && document.querySelector(`#groups details[data-key="${CSS.escape(wasOpen)}"]`);
+  if (reopen) reopen.open = true;
+}
+
+function renderCommentGroup({ comment: row, reports }) {
+  const node = $('group-template').content.firstElementChild.cloneNode(true);
+  node.dataset.key = commentKey(row);
+  node.querySelector('.title').textContent = `“${row.comment_body}”`;
+  const author = row.author_username
+    ? `by @${row.author_username} (${row.author_display_name})`
+    : 'by a cook whose account was deleted';
+  const newest = reports[0];
+  node.querySelector('.byline').textContent =
+    `${author} · on “${row.recipe_title}” · ` +
+    (row.comment_exists ? '' : 'Comment deleted · ') +
+    (currentStatus === 'open'
+      ? `last reported ${formatDate(newest.reported_at)}`
+      : `resolved ${formatDate(newest.resolved_at)}`);
+  const shown = reports.length;
+  node.querySelector('.badge').textContent = `${shown} ${currentStatus}`;
+  node.querySelector('.badge').setAttribute('aria-label', `${shown} ${currentStatus} report${shown === 1 ? '' : 's'}`);
+  node.querySelector('.counts').textContent = row.comment_exists
+    ? `${row.open_reports} open of ${row.total_reports} report${row.total_reports === 1 ? '' : 's'} on this comment`
+    : '';
+
+  const box = document.createElement('div');
+  box.append(el('p', row.comment_body, 'description'));
+  box.append(
+    el(
+      'p',
+      row.comment_exists
+        ? `Posted ${formatDate(row.comment_posted_at)} on “${row.recipe_title}”`
+        : 'The comment no longer exists. The report keeps its text.',
+      row.comment_exists ? 'meta' : 'hint',
+    ),
+  );
+  node.querySelector('.recipe').replaceChildren(box);
+
+  const actions = node.querySelector('.group-actions');
+  const open = reports.filter((r) => r.status === 'open');
+  if (row.comment_exists && currentStatus === 'open') {
+    const remove = el('button', 'Delete comment', 'danger');
+    remove.type = 'button';
+    remove.addEventListener('click', () => confirmDeleteComment(row));
+    actions.append(remove);
+  }
+  if (open.length > 1) {
+    const all = el('button', `Dismiss all ${open.length}`, 'secondary');
+    all.type = 'button';
+    all.addEventListener('click', () => dismiss(open.map((r) => r.report_id)));
+    actions.append(all);
+  }
+
+  const items = node.querySelector('.reports');
+  for (const report of reports) {
+    const item = el('li', null, 'report');
+    const head = el('p', null, 'report-head');
+    head.append(el('strong', reasonLabels[report.reason] ?? report.reason));
+    head.append(
+      el('span', ` · by @${report.reporter_username ?? 'deleted account'} · ${formatDate(report.reported_at)}`, 'meta'),
+    );
+    item.append(head);
+    item.append(el('p', report.details || 'No details given.', report.details ? 'details' : 'hint'));
+    if (report.status !== 'open') {
+      item.append(el('p', `${report.status === 'removed' ? 'Comment deleted' : 'Dismissed'} ${formatDate(report.resolved_at)}`, 'meta'));
+    } else {
+      const button = el('button', 'Dismiss', 'secondary');
+      button.type = 'button';
+      button.addEventListener('click', () => dismiss([report.report_id]));
+      item.append(button);
+    }
+    items.append(item);
+  }
+  return node;
+}
+
+function confirmDeleteComment(row) {
+  const dialog = $('confirm-delete');
+  const open = row.open_reports;
+  $('confirm-title').textContent = 'Delete this comment?';
+  $('confirm-action').textContent = 'Delete comment';
+  $('confirm-body').textContent =
+    `The comment by @${row.author_username ?? 'unknown'} on “${row.recipe_title}” will be deleted for everyone. ` +
+    `Its ${open} open report${open === 1 ? '' : 's'} will be marked as removed.`;
+  dialog.returnValue = '';
+  dialog.onclose = () => {
+    const choice = dialog.returnValue;
+    dialog.returnValue = '';
+    if (choice === 'delete') removeComment(row);
+  };
+  dialog.showModal();
+}
+
+async function removeComment(row) {
+  if (busy) return;
+  busy = true;
+  say('Deleting the comment…');
+  const { data, error } = await db.rpc('moderator_remove_comment', { p_comment_id: row.comment_id });
+  busy = false;
+  if (error) {
+    const code = await errorCode(error);
+    if (code === 'not_moderator') {
+      await signOutHere();
+      showLogin(messageFor(code));
+      say('');
+      return;
+    }
+    await loadReports();
+    say(messageFor(code), 'error');
+    return;
+  }
+  await loadReports();
+  say(`Deleted the comment; ${data} report(s) marked removed.`, 'ok');
 }
 
 function el(tag, text, className) {
@@ -376,8 +539,9 @@ async function dismiss(reportIds) {
   busy = true;
   say(reportIds.length === 1 ? 'Dismissing the report…' : `Dismissing ${reportIds.length} reports…`);
   let failure = '';
+  const rpc = currentKind === 'comments' ? 'moderator_dismiss_comment_report' : 'moderator_dismiss_report';
   for (const id of reportIds) {
-    const { error } = await db.rpc('moderator_dismiss_report', { p_report_id: id });
+    const { error } = await db.rpc(rpc, { p_report_id: id });
     if (error) {
       failure = await errorCode(error);
       break;
@@ -392,6 +556,8 @@ async function dismiss(reportIds) {
 function confirmDelete(row) {
   const dialog = $('confirm-delete');
   const open = row.open_reports;
+  $('confirm-title').textContent = 'Delete this recipe?';
+  $('confirm-action').textContent = 'Delete recipe';
   $('confirm-body').textContent =
     `“${row.title}” by @${row.owner_username ?? 'unknown'} will be deleted for everyone, ` +
     `with its photo, saves and save notifications. Its ${open} open report${open === 1 ? '' : 's'} ` +
@@ -433,6 +599,13 @@ async function removeRecipe(row) {
 for (const radio of document.querySelectorAll('input[name="status"]')) {
   radio.addEventListener('change', () => {
     currentStatus = radio.value;
+    loadReports();
+  });
+}
+for (const radio of document.querySelectorAll('input[name="kind"]')) {
+  radio.addEventListener('change', () => {
+    currentKind = radio.value;
+    $('groups').replaceChildren();
     loadReports();
   });
 }

@@ -58,6 +58,10 @@
     <section id="queue" aria-labelledby="queue-title" hidden>
       <div class="toolbar">
         <h2 id="queue-title">Reports</h2>
+        <div class="filters" role="radiogroup" aria-label="What was reported">
+          <label class="chip"><input type="radio" name="kind" value="recipes" checked> Recipes</label>
+          <label class="chip"><input type="radio" name="kind" value="comments"> Comments</label>
+        </div>
         <div class="filters" role="radiogroup" aria-label="Which reports">
           <label class="chip"><input type="radio" name="status" value="open" checked> Open</label>
           <label class="chip"><input type="radio" name="status" value="dismissed"> Dismissed</label>
@@ -75,7 +79,7 @@
     <p id="confirm-body"></p>
     <p class="hint">This cannot be undone.</p>
     <form method="dialog" class="dialog-actions">
-      <button value="delete" class="danger">Delete recipe</button>
+      <button value="delete" class="danger" id="confirm-action">Delete recipe</button>
       <button value="cancel" class="secondary" autofocus>Cancel</button>
     </form>
   </dialog>
@@ -83,7 +87,7 @@
   <!-- Admin only: every registered account, with assign and unassign. -->
   <dialog id="mods-dialog" class="mods" aria-labelledby="mods-title" aria-describedby="mods-hint" closedby="any">
     <h1 id="mods-title">Assign mods</h1>
-    <p id="mods-hint" class="hint">Moderators can see every report on this page, dismiss reports and delete reported recipes. The admin is always a moderator.</p>
+    <p id="mods-hint" class="hint">Moderators can see every report on this page, dismiss reports and delete reported recipes and comments. The admin is always a moderator.</p>
     <label for="mods-search">Search accounts</label>
     <input id="mods-search" type="search" placeholder="Username or display name" maxlength="40"
       autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" autofocus>
