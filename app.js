@@ -1,7 +1,8 @@
 // Luto2 moderator tool. A public page: it holds only the project's
 // publishable key, and every moderator power is checked by the server
 // (supabase/migrations/*_moderators.sql, *_comment_reports_and_notifications.sql
-// and the moderate-recipe function). It lists recipe reports or comment reports.
+// *_cook_blocks_and_reports.sql and the moderate-recipe function). It lists
+// recipe, comment or cook reports.
 // All recipe, report and account text is written with textContent, never
 // as HTML. "Assign mods" is shown only to the admin (private.admins), and the
 // server refuses its functions to everyone else.
@@ -32,7 +33,8 @@ const errorMessages = {
   report_not_open: 'That report was already resolved. The list has been refreshed.',
   recipe_not_found: 'That recipe no longer exists. The list has been refreshed.',
   comment_not_found: 'That comment no longer exists. The list has been refreshed.',
-  comments_unavailable: 'Comment reports are not set up on this Supabase project yet.',
+  cook_not_found: 'That cook’s account no longer exists. The list has been refreshed.',
+  comments_unavailable: 'These reports are not set up on this Supabase project yet.',
   remove_failed: 'The recipe could not be deleted. Nothing was removed from the list; try again.',
   network: 'Could not reach Luto2. Check the connection and try again.',
   not_admin: 'Only the admin can assign moderators.',
@@ -47,7 +49,7 @@ const when = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle
 const formatDate = (iso) => (iso ? when.format(new Date(iso)) : '');
 
 let currentStatus = 'open';
-// 'recipes' or 'comments': which kind of report the queue lists.
+// 'recipes', 'comments' or 'cooks': which kind of report the queue lists.
 let currentKind = 'recipes';
 let busy = false;
 
@@ -200,6 +202,7 @@ function groupByRecipe(rows) {
 
 async function loadReports() {
   if (currentKind === 'comments') return loadCommentReports();
+  if (currentKind === 'cooks') return loadCookReports();
   say('Loading reports…');
   const { data, error } = await db.rpc('moderator_reports', { p_status: currentStatus, p_limit: 500 });
   if (error) {
@@ -384,6 +387,172 @@ async function removeComment(row) {
   say(`Deleted the comment; ${data} report(s) marked removed.`, 'ok');
 }
 
+// ---------------------------------------------------------- cook reports
+
+// A deleted account has no id left; its reports keep the name and About Me,
+// so those group them instead.
+function cookKey(row) {
+  return row.cook_id ?? `gone:${row.reported_username}`;
+}
+
+async function loadCookReports() {
+  say('Loading cook reports…');
+  const { data, error } = await db.rpc('moderator_cook_reports', { p_status: currentStatus, p_limit: 500 });
+  if (error) {
+    const code = await errorCode(error);
+    if (code === 'not_moderator') {
+      await signOutHere();
+      showLogin(messageFor(code));
+      say('');
+      return;
+    }
+    $('groups').replaceChildren();
+    $('summary').textContent = '';
+    say(messageFor(code), 'error');
+    return;
+  }
+  const groups = new Map();
+  for (const row of data) {
+    const key = cookKey(row);
+    if (!groups.has(key)) groups.set(key, { cook: row, reports: [] });
+    groups.get(key).reports.push(row);
+  }
+  const count = groups.size;
+  const noun = data.length === 1 ? 'report' : 'reports';
+  $('summary').textContent =
+    data.length === 0
+      ? `No ${currentStatus} cook reports.`
+      : `${data.length} ${currentStatus} ${noun} on ${count} cook${count === 1 ? '' : 's'}` +
+        (data.length >= 500 ? ' (showing the newest 500).' : '.');
+  const wasOpen = document.querySelector('#groups details[open]')?.dataset.key;
+  $('groups').replaceChildren(...[...groups.values()].map(renderCookGroup));
+  say('');
+  const reopen = wasOpen && document.querySelector(`#groups details[data-key="${CSS.escape(wasOpen)}"]`);
+  if (reopen) reopen.open = true;
+}
+
+function renderCookGroup({ cook: row, reports }) {
+  const node = $('group-template').content.firstElementChild.cloneNode(true);
+  node.dataset.key = cookKey(row);
+  const name = row.cook_exists ? row.display_name : row.reported_display_name;
+  const username = row.cook_exists ? row.username : row.reported_username;
+  node.querySelector('.title').textContent = `${name} (@${username})`;
+  const newest = reports[0];
+  node.querySelector('.byline').textContent =
+    (row.cook_exists ? `joined ${formatDate(row.joined_at)} · ` : 'Account deleted · ') +
+    (currentStatus === 'open'
+      ? `last reported ${formatDate(newest.reported_at)}`
+      : `resolved ${formatDate(newest.resolved_at)}`);
+  const shown = reports.length;
+  node.querySelector('.badge').textContent = `${shown} ${currentStatus}`;
+  node.querySelector('.badge').setAttribute('aria-label', `${shown} ${currentStatus} report${shown === 1 ? '' : 's'}`);
+  node.querySelector('.counts').textContent = row.cook_exists
+    ? `${row.open_reports} open of ${row.total_reports} report${row.total_reports === 1 ? '' : 's'} on this cook · ` +
+      `${row.shared_recipes} shared recipe${row.shared_recipes === 1 ? '' : 's'}`
+    : '';
+
+  // The profile as it is now, and as it was when last reported if it changed.
+  const box = document.createElement('div');
+  if (row.cook_exists) {
+    box.append(el('h3', 'About Me now'));
+    box.append(el('p', row.about || 'Empty.', row.about ? 'description' : 'hint'));
+  }
+  const reportedChanged =
+    !row.cook_exists ||
+    row.reported_about !== row.about ||
+    row.reported_display_name !== row.display_name ||
+    row.reported_username !== row.username;
+  if (reportedChanged) {
+    box.append(el('h3', 'When reported'));
+    box.append(el('p', `${row.reported_display_name} (@${row.reported_username})`, 'meta'));
+    box.append(el('p', row.reported_about || 'About Me was empty.', row.reported_about ? 'description' : 'hint'));
+  }
+  box.append(
+    el(
+      'p',
+      'Recipes and comments by this cook are moderated through their own reports.',
+      'hint',
+    ),
+  );
+  node.querySelector('.recipe').replaceChildren(box);
+
+  const actions = node.querySelector('.group-actions');
+  const open = reports.filter((r) => r.status === 'open');
+  if (row.cook_exists && currentStatus === 'open') {
+    const clear = el('button', 'Clear About Me', 'danger');
+    clear.type = 'button';
+    clear.addEventListener('click', () => confirmClearAbout(row));
+    actions.append(clear);
+  }
+  if (open.length > 1) {
+    const all = el('button', `Dismiss all ${open.length}`, 'secondary');
+    all.type = 'button';
+    all.addEventListener('click', () => dismiss(open.map((r) => r.report_id)));
+    actions.append(all);
+  }
+
+  const items = node.querySelector('.reports');
+  for (const report of reports) {
+    const item = el('li', null, 'report');
+    const head = el('p', null, 'report-head');
+    head.append(el('strong', reasonLabels[report.reason] ?? report.reason));
+    head.append(
+      el('span', ` · by @${report.reporter_username ?? 'deleted account'} · ${formatDate(report.reported_at)}`, 'meta'),
+    );
+    item.append(head);
+    item.append(el('p', report.details || 'No details given.', report.details ? 'details' : 'hint'));
+    if (report.status !== 'open') {
+      item.append(el('p', `${report.status === 'removed' ? 'About Me cleared' : 'Dismissed'} ${formatDate(report.resolved_at)}`, 'meta'));
+    } else {
+      const button = el('button', 'Dismiss', 'secondary');
+      button.type = 'button';
+      button.addEventListener('click', () => dismiss([report.report_id]));
+      item.append(button);
+    }
+    items.append(item);
+  }
+  return node;
+}
+
+function confirmClearAbout(row) {
+  const dialog = $('confirm-delete');
+  const open = row.open_reports;
+  $('confirm-title').textContent = 'Clear this About Me?';
+  $('confirm-action').textContent = 'Clear About Me';
+  $('confirm-body').textContent =
+    `@${row.username}’s About Me will be emptied. Their recipes, comments and account stay. ` +
+    `Their ${open} open report${open === 1 ? '' : 's'} will be marked as resolved; the reports keep the text.`;
+  dialog.returnValue = '';
+  dialog.onclose = () => {
+    const choice = dialog.returnValue;
+    dialog.returnValue = '';
+    if (choice === 'delete') clearAbout(row);
+  };
+  dialog.showModal();
+}
+
+async function clearAbout(row) {
+  if (busy) return;
+  busy = true;
+  say('Clearing the About Me…');
+  const { data, error } = await db.rpc('moderator_clear_cook_about', { p_cook_id: row.cook_id });
+  busy = false;
+  if (error) {
+    const code = await errorCode(error);
+    if (code === 'not_moderator') {
+      await signOutHere();
+      showLogin(messageFor(code));
+      say('');
+      return;
+    }
+    await loadReports();
+    say(messageFor(code), 'error');
+    return;
+  }
+  await loadReports();
+  say(`Cleared @${row.username}’s About Me; ${data} report(s) marked resolved.`, 'ok');
+}
+
 function el(tag, text, className) {
   const node = document.createElement(tag);
   if (text !== undefined && text !== null) node.textContent = String(text);
@@ -539,7 +708,12 @@ async function dismiss(reportIds) {
   busy = true;
   say(reportIds.length === 1 ? 'Dismissing the report…' : `Dismissing ${reportIds.length} reports…`);
   let failure = '';
-  const rpc = currentKind === 'comments' ? 'moderator_dismiss_comment_report' : 'moderator_dismiss_report';
+  const rpc =
+    currentKind === 'comments'
+      ? 'moderator_dismiss_comment_report'
+      : currentKind === 'cooks'
+        ? 'moderator_dismiss_cook_report'
+        : 'moderator_dismiss_report';
   for (const id of reportIds) {
     const { error } = await db.rpc(rpc, { p_report_id: id });
     if (error) {

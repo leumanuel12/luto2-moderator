@@ -61,6 +61,7 @@
         <div class="filters" role="radiogroup" aria-label="What was reported">
           <label class="chip"><input type="radio" name="kind" value="recipes" checked> Recipes</label>
           <label class="chip"><input type="radio" name="kind" value="comments"> Comments</label>
+          <label class="chip"><input type="radio" name="kind" value="cooks"> Cooks</label>
         </div>
         <div class="filters" role="radiogroup" aria-label="Which reports">
           <label class="chip"><input type="radio" name="status" value="open" checked> Open</label>
@@ -87,7 +88,7 @@
   <!-- Admin only: every registered account, with assign and unassign. -->
   <dialog id="mods-dialog" class="mods" aria-labelledby="mods-title" aria-describedby="mods-hint" closedby="any">
     <h1 id="mods-title">Assign mods</h1>
-    <p id="mods-hint" class="hint">Moderators can see every report on this page, dismiss reports and delete reported recipes and comments. The admin is always a moderator.</p>
+    <p id="mods-hint" class="hint">Moderators can see every report on this page, dismiss reports, delete reported recipes and comments, and clear a reported cook's About Me. The admin is always a moderator.</p>
     <label for="mods-search">Search accounts</label>
     <input id="mods-search" type="search" placeholder="Username or display name" maxlength="40"
       autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" autofocus>
