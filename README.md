@@ -1,6 +1,6 @@
 # Luto2 moderator tool
 
-> Published copy of the `moderator/` folder in the Luto2 app repository. Make changes there, then copy them here; this repo is only what GitHub Pages serves.
+> Published copy of the moderator/ folder in the Luto2 app repository. Edit the source there, then sync this deployment copy.
 
 A static web page where a Luto2 moderator reviews reports. A Recipes / Comments / Cooks switch picks the queue. It lists reports, dismisses them, and deletes a reported recipe together with its photo, deletes a reported comment, or clears a reported cook's About Me.
 
@@ -8,11 +8,17 @@ The page is public. It holds only the project's publishable key and is useless w
 
 - `supabase/migrations/20261208065449_moderators.sql` adds `private.moderators`, the moderator-only RPCs (`is_moderator`, `moderator_reports`, `moderator_dismiss_report`) and a Storage policy that lets moderators sign links to photos of reported recipes.
 - `supabase/migrations/20261208085040_moderator_admins.sql` adds `private.admins` and the admin-only RPCs behind "Assign mods" (`is_admin`, `admin_accounts`, `admin_set_moderator`). An admin is always a moderator.
-- `supabase/migrations/20261208235721_comment_reports_and_notifications.sql` adds `public.comment_reports` and the comment RPCs (`moderator_comment_reports`, `moderator_dismiss_comment_report`, `moderator_remove_comment`). Comments have no files, so the page calls `moderator_remove_comment` directly; it checks the caller is a moderator. Until a project has this migration, the Comments queue says comment reports are not set up there.
+- `supabase/migrations/20261208235721_comment_reports_and_notifications.sql` adds `public.comment_reports` and the comment RPCs (`moderator_comment_reports`, `moderator_dismiss_comment_report`, `moderator_remove_comment`). Comments have no files, so the page now calls a response-aware wrapper around `moderator_remove_comment`; it checks the caller is a moderator. Until a project has this migration, the Comments queue says comment reports are not set up there.
 - `supabase/migrations/20261209194749_cook_blocks_and_reports.sql` adds `public.cook_reports` and the cook RPCs (`moderator_cook_reports`, `moderator_dismiss_cook_report`, `moderator_clear_cook_about`). The Cooks queue shows the cook's About Me now and as it was when reported (the report keeps a copy). Clearing the About Me marks the cook's open reports `removed` (shown as "About Me cleared"); their recipes and comments are moderated through their own reports. Until a project has this migration, the Cooks queue says these reports are not set up there.
-- `supabase/functions/moderate-recipe` deletes a recipe. It checks the caller's session and moderator status, removes the photos in `recipe-photos/<owner>/<recipe>/` with the admin client, then calls `moderator_remove_recipe` (service role only). That function marks the open reports `removed` and deletes the recipe.
+- `supabase/functions/moderate-recipe` deletes a recipe. It checks the caller's session and moderator status, removes the photos in `recipe-photos/<owner>/<recipe>/` with the admin client, then calls the response-aware wrapper around `moderator_remove_recipe` (service role only). That function marks the open reports `removed` and deletes the recipe.
 
 Never put the service-role or secret key in this page.
+
+## Reporter feedback
+
+Accepted reports generate a private inbox acknowledgement. Dismiss, delete recipe/comment and Clear About Me now collect a response preset and optional explanation (up to 1,000 characters) before resolving. The backend sends a result to each affected reporter in the same transaction as resolution. Cancelling the response dialog leaves reports open. Dismissal calls `moderator_resolve_report`; comment/profile removals use `moderator_remove_comment_with_response` / `moderator_clear_cook_about_with_response`. Recipe removal sends response fields to `moderate-recipe`. Deploy the matching database migration and Edge Function before deploying this page.
+
+Only open reports are deduplicated. A later report after dismissal gets a new report ID and can be reviewed separately. Recipe removals also retain a private stable-ID tombstone, preventing device copies from recreating deleted recipes; the app reconciles these removals when it syncs.
 
 ## Files
 
@@ -54,4 +60,4 @@ To revoke: `delete from private.moderators where user_id = '<id>';`. Each action
 
 ## Pointing at another project
 
-`SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` at the top of `app.js`, and the Supabase host in the CSP in `index.html`. The page currently targets **production** (`ornggpcmwqjkabcqdolp`). Staging is `pisubqmiiqojcuqoyefk`: to moderate staging, change these three places in a local copy and open it from a local web server.
+`SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` at the top of `app.js`, and the Supabase host in the CSP in `index.html`. The page currently targets **production** (`ornggpcmwqjkabcqdolp`). Staging is `pisubqmiiqojcuqoyefk` (URL and publishable key in local `.env.local`, or the EAS `preview` environment; not in `eas.json`): to moderate staging, change these three places in a local copy and open it from a local web server.

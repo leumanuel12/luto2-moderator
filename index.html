@@ -75,6 +75,23 @@
     </section>
   </main>
 
+  <dialog id="report-response" aria-labelledby="response-title" closedby="closerequest">
+    <form method="dialog">
+      <h1 id="response-title">Respond to report</h1>
+      <p id="response-summary"></p>
+      <label for="response-code">Investigation response</label>
+      <select id="response-code" name="response_code" required></select>
+      <label for="response-details">Additional explanation (optional)</label>
+      <textarea id="response-details" name="response_details" maxlength="1000" rows="4"
+        aria-describedby="response-hint"></textarea>
+      <p id="response-hint" class="hint">The reporter will receive the selected response, action taken and your explanation. Do not include private account information.</p>
+      <div class="dialog-actions">
+        <button value="send" id="response-send">Dismiss and send response</button>
+        <button value="cancel" class="secondary" formnovalidate>Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="confirm-delete" aria-labelledby="confirm-title" closedby="closerequest">
     <h1 id="confirm-title">Delete this recipe?</h1>
     <p id="confirm-body"></p>

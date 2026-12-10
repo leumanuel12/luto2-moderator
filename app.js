@@ -31,6 +31,7 @@ const errorMessages = {
   not_moderator: 'This account is not a moderator.',
   not_signed_in: 'Your session has ended. Sign in again.',
   report_not_open: 'That report was already resolved. The list has been refreshed.',
+  invalid_response: 'Choose a response and keep the explanation within 1,000 characters.',
   recipe_not_found: 'That recipe no longer exists. The list has been refreshed.',
   comment_not_found: 'That comment no longer exists. The list has been refreshed.',
   cook_not_found: 'That cook’s account no longer exists. The list has been refreshed.',
@@ -366,10 +367,14 @@ function confirmDeleteComment(row) {
 }
 
 async function removeComment(row) {
+  const response = await requestResponse('comment', true);
+  if (!response) return;
   if (busy) return;
   busy = true;
   say('Deleting the comment…');
-  const { data, error } = await db.rpc('moderator_remove_comment', { p_comment_id: row.comment_id });
+  const { data, error } = await db.rpc('moderator_remove_comment_with_response', {
+    p_comment_id: row.comment_id, ...response,
+  });
   busy = false;
   if (error) {
     const code = await errorCode(error);
@@ -532,10 +537,14 @@ function confirmClearAbout(row) {
 }
 
 async function clearAbout(row) {
+  const response = await requestResponse('cook', true);
+  if (!response) return;
   if (busy) return;
   busy = true;
   say('Clearing the About Me…');
-  const { data, error } = await db.rpc('moderator_clear_cook_about', { p_cook_id: row.cook_id });
+  const { data, error } = await db.rpc('moderator_clear_cook_about_with_response', {
+    p_cook_id: row.cook_id, ...response,
+  });
   busy = false;
   if (error) {
     const code = await errorCode(error);
@@ -703,19 +712,60 @@ async function attachPhoto(group) {
 
 // ---------------------------------------------------------------- actions
 
+// Collect feedback before resolving a report; the server delivers it atomically
+// with the action. Native dialog cancellation never sends a response.
+async function requestResponse(kind, removing) {
+  const dialog = $('report-response');
+  if (dialog.open || busy) return null;
+  const noun = kind === 'cook' ? 'profile' : kind;
+  const options = removing
+    ? [
+        ['policy_violation', `This ${noun} violated our community guidelines.`],
+        ['inappropriate_content', `This ${noun} contained inappropriate content.`],
+        ['spam', `This ${noun} contained spam or misleading content.`],
+      ]
+    : [
+        ['no_violation', `We reviewed the ${noun} and found no guideline violation.`],
+        ['insufficient_evidence', `We could not confirm a violation from the available information.`],
+        ['duplicate', `This concern has already been reviewed.`],
+      ];
+  $('response-code').replaceChildren(...options.map(([code, label]) => {
+    const option = el('option', label);
+    option.value = code;
+    return option;
+  }));
+  $('response-details').value = '';
+  const action = removing ? kind === 'cook' ? 'Clear About Me' : `Delete ${noun}` : 'Dismiss';
+  $('response-title').textContent = `${action} and notify reporter`;
+  $('response-summary').textContent = removing
+    ? 'This response will be sent to each reporter whose open report is resolved by this action.'
+    : 'This response will be sent for each selected report.';
+  $('response-send').textContent = `${action} and send response`;
+  dialog.returnValue = '';
+  const result = new Promise((resolve) => {
+    dialog.addEventListener('close', () => {
+      resolve(dialog.returnValue === 'send' ? {
+        p_response_code: $('response-code').value,
+        p_response_details: $('response-details').value.trim(),
+      } : null);
+    }, { once: true });
+  });
+  dialog.showModal();
+  return await result;
+}
+
 async function dismiss(reportIds) {
   if (busy) return;
+  const kind = currentKind === 'comments' ? 'comment' : currentKind === 'cooks' ? 'cook' : 'recipe';
+  const response = await requestResponse(kind, false);
+  if (!response) return;
   busy = true;
   say(reportIds.length === 1 ? 'Dismissing the report…' : `Dismissing ${reportIds.length} reports…`);
   let failure = '';
-  const rpc =
-    currentKind === 'comments'
-      ? 'moderator_dismiss_comment_report'
-      : currentKind === 'cooks'
-        ? 'moderator_dismiss_cook_report'
-        : 'moderator_dismiss_report';
   for (const id of reportIds) {
-    const { error } = await db.rpc(rpc, { p_report_id: id });
+    const { error } = await db.rpc('moderator_resolve_report', {
+      p_kind: kind, p_report_id: id, ...response,
+    });
     if (error) {
       failure = await errorCode(error);
       break;
@@ -747,10 +797,16 @@ function confirmDelete(row) {
 
 async function removeRecipe(row) {
   if (busy) return;
+  const response = await requestResponse('recipe', true);
+  if (!response) return;
   busy = true;
   say(`Deleting “${row.title}”…`);
   const { data, error } = await db.functions.invoke('moderate-recipe', {
-    body: { recipe_id: row.recipe_id },
+    body: {
+      recipe_id: row.recipe_id,
+      response_code: response.p_response_code,
+      response_details: response.p_response_details,
+    },
   });
   busy = false;
   if (error) {
