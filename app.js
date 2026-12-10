@@ -60,6 +60,14 @@ function say(message, tone = '') {
   status.className = `status ${tone}`;
 }
 
+let successTimer;
+function responseSent(message) {
+  say(message, 'ok');
+  clearTimeout(successTimer);
+  $('success-toast').textContent = message;
+  successTimer = setTimeout(() => { $('success-toast').textContent = ''; }, 6000);
+}
+
 function messageFor(code) {
   return errorMessages[code] ?? 'Something went wrong. Try again.';
 }
@@ -184,6 +192,41 @@ db.auth.onAuthStateChange((event) => {
 
 // ---------------------------------------------------------------- reports
 
+// Audit history comes from a moderator-only endpoint, independently of the
+// reporter's inbox so deleting a notification cannot erase the review record.
+async function attachResponses(kind, reports) {
+  const resolved = reports.filter((report) => report.status !== 'open');
+  if (!resolved.length) return '';
+  const { data, error } = await db.rpc('moderator_report_responses', {
+    p_kind: kind, p_report_ids: resolved.map((report) => report.report_id),
+  });
+  if (error) {
+    resolved.forEach((report) => { report.historyUnavailable = true; });
+    return 'Reports loaded, but their investigation history could not be loaded. Please refresh to retry.';
+  }
+  const history = new Map(data.map((response) => [response.report_id, response]));
+  resolved.forEach((report) => { report.resolution = history.get(report.report_id); });
+  return '';
+}
+
+function appendResolution(item, report, kind) {
+  const resolution = report.resolution;
+  const action = resolution?.action ?? (report.status === 'dismissed' ? 'dismissed'
+    : kind === 'cook' ? 'clear_cook_about' : kind === 'comment' ? 'remove_comment' : 'remove_recipe');
+  const actions = {
+    dismissed: 'Report dismissed', remove_recipe: 'Recipe permanently deleted',
+    remove_comment: 'Comment permanently deleted', clear_cook_about: 'About Me cleared (account retained)',
+  };
+  const history = el('div', null, 'resolution');
+  history.append(el('strong', `Action: ${actions[action] ?? action}`));
+  history.append(el('p', `Resolved ${formatDate(resolution?.resolved_at ?? report.resolved_at)}`, 'meta'));
+  history.append(el('strong', 'Response sent to reporter'));
+  history.append(el('p', resolution?.response_message || (report.historyUnavailable
+    ? 'Could not load the response. Refresh to retry.' : 'No saved response is available for this older report.'),
+    resolution?.response_message ? 'details' : 'hint'));
+  item.append(history);
+}
+
 // A deleted recipe has no id left; its reports keep the title and cook, so
 // those group them instead.
 function groupKey(row) {
@@ -217,6 +260,7 @@ async function loadReports() {
     say(messageFor(code), 'error');
     return;
   }
+  const historyError = await attachResponses('recipe', data);
   const groups = groupByRecipe(data);
   const recipes = groups.length;
   const noun = data.length === 1 ? 'report' : 'reports';
@@ -228,7 +272,7 @@ async function loadReports() {
   // Keep the row the moderator had open, if it is still listed.
   const wasOpen = document.querySelector('#groups details[open]')?.dataset.key;
   $('groups').replaceChildren(...groups.map(renderGroup));
-  say('');
+  say(historyError, historyError ? 'error' : '');
   const reopen = wasOpen && document.querySelector(`#groups details[data-key="${CSS.escape(wasOpen)}"]`);
   if (reopen) reopen.open = true;
 }
@@ -257,6 +301,7 @@ async function loadCommentReports() {
     say(messageFor(code), 'error');
     return;
   }
+  const historyError = await attachResponses('comment', data);
   const groups = new Map();
   for (const row of data) {
     const key = commentKey(row);
@@ -272,7 +317,7 @@ async function loadCommentReports() {
         (data.length >= 500 ? ' (showing the newest 500).' : '.');
   const wasOpen = document.querySelector('#groups details[open]')?.dataset.key;
   $('groups').replaceChildren(...[...groups.values()].map(renderCommentGroup));
-  say('');
+  say(historyError, historyError ? 'error' : '');
   const reopen = wasOpen && document.querySelector(`#groups details[data-key="${CSS.escape(wasOpen)}"]`);
   if (reopen) reopen.open = true;
 }
@@ -337,7 +382,7 @@ function renderCommentGroup({ comment: row, reports }) {
     item.append(head);
     item.append(el('p', report.details || 'No details given.', report.details ? 'details' : 'hint'));
     if (report.status !== 'open') {
-      item.append(el('p', `${report.status === 'removed' ? 'Comment deleted' : 'Dismissed'} ${formatDate(report.resolved_at)}`, 'meta'));
+      appendResolution(item, report, 'comment');
     } else {
       const button = el('button', 'Dismiss', 'secondary');
       button.type = 'button';
@@ -389,7 +434,7 @@ async function removeComment(row) {
     return;
   }
   await loadReports();
-  say(`Deleted the comment; ${data} report(s) marked removed.`, 'ok');
+  responseSent(`Comment deleted. Response sent for ${data} report(s).`);
 }
 
 // ---------------------------------------------------------- cook reports
@@ -416,6 +461,7 @@ async function loadCookReports() {
     say(messageFor(code), 'error');
     return;
   }
+  const historyError = await attachResponses('cook', data);
   const groups = new Map();
   for (const row of data) {
     const key = cookKey(row);
@@ -431,7 +477,7 @@ async function loadCookReports() {
         (data.length >= 500 ? ' (showing the newest 500).' : '.');
   const wasOpen = document.querySelector('#groups details[open]')?.dataset.key;
   $('groups').replaceChildren(...[...groups.values()].map(renderCookGroup));
-  say('');
+  say(historyError, historyError ? 'error' : '');
   const reopen = wasOpen && document.querySelector(`#groups details[data-key="${CSS.escape(wasOpen)}"]`);
   if (reopen) reopen.open = true;
 }
@@ -507,7 +553,7 @@ function renderCookGroup({ cook: row, reports }) {
     item.append(head);
     item.append(el('p', report.details || 'No details given.', report.details ? 'details' : 'hint'));
     if (report.status !== 'open') {
-      item.append(el('p', `${report.status === 'removed' ? 'About Me cleared' : 'Dismissed'} ${formatDate(report.resolved_at)}`, 'meta'));
+      appendResolution(item, report, 'cook');
     } else {
       const button = el('button', 'Dismiss', 'secondary');
       button.type = 'button';
@@ -559,7 +605,7 @@ async function clearAbout(row) {
     return;
   }
   await loadReports();
-  say(`Cleared @${row.username}’s About Me; ${data} report(s) marked resolved.`, 'ok');
+  responseSent(`About Me cleared. Response sent for ${data} report(s).`);
 }
 
 function el(tag, text, className) {
@@ -675,7 +721,7 @@ function renderGroup({ recipe: row, reports }) {
     item.append(head);
     item.append(el('p', report.details || 'No details given.', report.details ? 'details' : 'hint'));
     if (report.status !== 'open') {
-      item.append(el('p', `${report.status === 'removed' ? 'Recipe deleted' : 'Dismissed'} ${formatDate(report.resolved_at)}`, 'meta'));
+      appendResolution(item, report, 'recipe');
     } else {
       const button = el('button', 'Dismiss', 'secondary');
       button.type = 'button';
@@ -730,10 +776,20 @@ async function requestResponse(kind, removing) {
         ['duplicate', `This concern has already been reviewed.`],
       ];
   $('response-code').replaceChildren(...options.map(([code, label]) => {
-    const option = el('option', label);
+    const titles = {
+      policy_violation: 'Guideline violation', inappropriate_content: 'Inappropriate content',
+      spam: 'Spam or misleading content', no_violation: 'No guideline violation',
+      insufficient_evidence: 'Insufficient evidence', duplicate: 'Already reviewed',
+    };
+    const option = el('option', titles[code] ?? label);
     option.value = code;
     return option;
   }));
+  const previewResponse = () => {
+    $('response-preview').textContent = options.find(([code]) => code === $('response-code').value)?.[1] ?? '';
+  };
+  $('response-code').onchange = previewResponse;
+  previewResponse();
   $('response-details').value = '';
   const action = removing ? kind === 'cook' ? 'Clear About Me' : `Delete ${noun}` : 'Dismiss';
   $('response-title').textContent = `${action} and notify reporter`;
@@ -774,7 +830,7 @@ async function dismiss(reportIds) {
   busy = false;
   await loadReports();
   if (failure) say(messageFor(failure), 'error');
-  else say(reportIds.length === 1 ? 'Report dismissed.' : `${reportIds.length} reports dismissed.`, 'ok');
+  else responseSent(reportIds.length === 1 ? 'Report dismissed. Response sent.' : `${reportIds.length} reports dismissed. Responses sent.`);
 }
 
 function confirmDelete(row) {
@@ -823,7 +879,7 @@ async function removeRecipe(row) {
   }
   await loadReports();
   const photos = data.photos_removed === 1 ? '1 photo' : `${data.photos_removed} photos`;
-  say(`Deleted “${row.title}” and ${photos}; ${data.reports_resolved} report(s) marked removed.`, 'ok');
+  responseSent(`Recipe and ${photos} deleted. Response sent for ${data.reports_resolved} report(s).`);
 }
 
 for (const radio of document.querySelectorAll('input[name="status"]')) {

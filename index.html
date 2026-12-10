@@ -13,12 +13,12 @@
   <link rel="icon" type="image/png" href="images/icon.png">
   <link rel="preload" href="fonts/Manrope_400Regular.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="preload" href="fonts/Manrope_600SemiBold.ttf" as="font" type="font/ttf" crossorigin>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=20261211-response-history">
   <!-- supabase-js 2.120.0, pinned and checked against its hash. -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"
     integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV"
     crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-  <script type="module" src="app.js"></script>
+  <script type="module" src="app.js?v=20261211-response-history"></script>
 </head>
 <body>
   <header class="brandbar">
@@ -37,6 +37,7 @@
   </header>
 
   <main>
+    <p id="success-toast" class="success-toast" role="status" aria-live="polite" aria-atomic="true"></p>
     <p id="status" class="status" role="status" aria-live="polite"></p>
 
     <section id="login" class="card login" aria-labelledby="login-title" hidden>
@@ -79,11 +80,16 @@
     <form method="dialog">
       <h1 id="response-title">Respond to report</h1>
       <p id="response-summary"></p>
-      <label for="response-code">Investigation response</label>
-      <select id="response-code" name="response_code" required></select>
-      <label for="response-details">Additional explanation (optional)</label>
-      <textarea id="response-details" name="response_details" maxlength="1000" rows="4"
-        aria-describedby="response-hint"></textarea>
+      <div class="response-field">
+        <label for="response-code">Investigation response</label>
+        <select id="response-code" name="response_code" required aria-describedby="response-preview"></select>
+        <p id="response-preview" class="hint"></p>
+      </div>
+      <div class="response-field">
+        <label for="response-details">Additional explanation (optional)</label>
+        <textarea id="response-details" name="response_details" maxlength="1000" rows="4"
+          aria-describedby="response-hint"></textarea>
+      </div>
       <p id="response-hint" class="hint">The reporter will receive the selected response, action taken and your explanation. Do not include private account information.</p>
       <div class="dialog-actions">
         <button value="send" id="response-send">Dismiss and send response</button>

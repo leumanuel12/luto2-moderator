@@ -20,6 +20,10 @@ Accepted reports generate a private inbox acknowledgement. Dismiss, delete recip
 
 Only open reports are deduplicated. A later report after dismissal gets a new report ID and can be reviewed separately. Recipe removals also retain a private stable-ID tombstone, preventing device copies from recreating deleted recipes; the app reconciles these removals when it syncs.
 
+Resolved report cards show the action, resolution time and exact response sent to the reporter. `moderator_report_responses` reads a durable private decision record, so clearing a reporter's inbox does not erase investigation history. Historical response text is recovered only where the original notification still survives; otherwise the page explicitly says no saved response is available. New decisions retain the preset, optional note and full message atomically with resolution.
+
+The response modal uses short dropdown labels with a full response preview and full-width controls. A six-second success notice confirms the action and response delivery. Version the stylesheet and script URLs in `index.html` together when deploying UI changes to avoid mixing cached CSS with new markup.
+
 ## Files
 
 - `index.html`: the markup, a Content-Security-Policy and the pinned supabase-js 2.120.0 (jsDelivr, with an SRI hash).
