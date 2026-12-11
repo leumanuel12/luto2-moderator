@@ -350,8 +350,7 @@ dialog.mods { width: min(560px, calc(100% - 32px)); max-width: none; }
 }
 #ticket-popup-close { display: block; margin-inline-start: auto; margin-block-end: 12px; }
 #ticket-popup .ticket-row, #ticket-popup .group { margin: 0; }
-#ticket-popup .group > summary { cursor: default; }
-#ticket-popup .group > summary::before, #ticket-popup .ticket-popout { display: none; }
+#ticket-popup .ticket-popout { display: none; }
 #ticket-popup .group-body { border-top: 1px solid #555; }
 
 @media (max-width: 1500px) {
