@@ -26,7 +26,7 @@ Every recipe, comment, cook and ban-case card shows the cook’s total recorded 
 
 The source is the durable private action audit, with cook-ID snapshots retained through deletion. Existing actions are backfilled only where the ID survives. The UI warns about potentially incomplete older history and displays “unavailable” on lookup failure rather than zero. `20261211020458_moderator_violation_counts.sql` is applied on staging and production (production version `20261211021739`) before the matching website publication.
 
-Run `node scripts/check-moderator.mjs` from the app checkout with Node 22 and Chrome (or pass the browser executable path) for fixture-only checks at exact 390px and 1280px viewport widths. Database regressions in `supabase/tests/moderator_violation_counts.sql` and `moderator_violation_security.sql` are staging-only rolled-back transactions.
+Run `node scripts/check-moderator.mjs` from the app checkout with Node 22 and Chrome (or pass the browser executable path) for fixture-only layout checks at 320px, 390px, 1280px and 1920px viewport widths. It writes screenshots under ignored `work/moderator-check/`. Database regressions in `supabase/tests/moderator_violation_counts.sql` and `moderator_violation_security.sql` are staging-only rolled-back transactions.
 
 Run `node scripts/check-moderator-dashboard.mjs` for a fixture-only DOM check of all five sections, category counts, tab switching and per-section search. It requires the project's installed development dependencies.
 
