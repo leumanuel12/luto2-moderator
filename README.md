@@ -2,7 +2,7 @@
 
 > Published copy of the moderator/ folder in the Luto2 app repository. Edit the source there, then sync this deployment copy.
 
-A static web page where a Luto2 moderator reviews reports. The dashboard shows New Cases, Dismissed, Removed, Ban Petitions and Ban Status together. Each section has its own refresh button and search field; the first three also have Recipes / Comments / Cooks tabs. Opening a ticket collapses any other expanded ticket in that section, while other sections keep their own open ticket. Expanding a row reveals the existing report details and actions, and the arrow button opens those same details in a popup. The dashboard uses real queue counts; the illustrative LC case numbers in the design are deferred.
+A static web page where a Luto2 moderator reviews reports. The dashboard shows New Cases, Dismissed, Removed, Ban Petitions and Ban Status together. Each section has its own refresh button and search field; the first three also have Recipes / Comments / Cooks tabs. Recipes loads by default in each report section; Comments and Cooks load when selected, and their counts appear after loading. Visited tabs use a 30-second in-memory cache. A bucket refresh clears that bucket's cached tabs, and moderation actions clear all dashboard caches before reloading the visible tabs. Opening a ticket collapses any other expanded ticket in that section, while other sections keep their own open ticket. Expanding a row reveals the existing report details and actions, and the arrow button opens those same details in a popup. The illustrative LC case numbers in the design are deferred.
 
 The page is public. It holds only the project's publishable key and is useless without a moderator login. Every moderator power is checked on the server:
 

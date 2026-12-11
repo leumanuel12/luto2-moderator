@@ -59,6 +59,8 @@ let currentStatus = 'open';
 let currentKind = 'recipes';
 let reportRequest = 0;
 const panelRequests = new WeakMap();
+const panelCache = new WeakMap();
+const CACHE_MS = 30_000;
 let popupTicket = null;
 let busy = false;
 
@@ -138,6 +140,12 @@ function showLogin(message = '') {
   closeTicketPopup();
   for (const panel of document.querySelectorAll('.dashboard-panel')) {
     panelRequests.set(panel, (panelRequests.get(panel) ?? 0) + 1);
+    panelCache.delete(panel);
+    if (panel.querySelector('.panel-tabs')) panel.dataset.kind = 'recipes';
+    for (const category of dashboardKinds) showCategoryCount(panel, category.kind, null);
+    for (const tab of panel.querySelectorAll('.panel-tab')) {
+      tab.setAttribute('aria-selected', String(tab.dataset.kind === 'recipes'));
+    }
   }
   closeMods();
   $('assign-mods').hidden = true;
@@ -296,83 +304,132 @@ function filterDashboardPanel(panel) {
   }
   panel.querySelector('.panel-empty')?.remove();
   if (!shown) {
-    const empty = el('p', search ? 'No matching cases.' : 'No cases here.', 'panel-empty');
+    const empty = el('p', panel.dataset.loadingKind === selected ? 'Loading cases…' : search ? 'No matching cases.' : 'No cases here.', 'panel-empty');
     panel.querySelector('.panel-list').append(empty);
   }
 }
 
-async function loadDashboardPanel(panel) {
+function categoryCache(panel) {
+  let cache = panelCache.get(panel);
+  if (!cache) {
+    cache = new Map();
+    panelCache.set(panel, cache);
+  }
+  return cache;
+}
+
+function showCategoryCount(panel, kind, count) {
+  const tab = panel.querySelector(`.panel-tab[data-kind="${kind}"]`);
+  if (tab) tab.textContent = `${kind[0].toUpperCase()}${kind.slice(1)}${count == null ? '' : ` (${count.toLocaleString()})`}`;
+}
+
+async function loadDashboardPanel(panel, invalidate = false) {
   const request = (panelRequests.get(panel) ?? 0) + 1;
   panelRequests.set(panel, request);
+  const kind = panel.dataset.kind || panel.dataset.panel;
+  const cache = categoryCache(panel);
+  if (invalidate && popupTicket?.panel === panel) closeTicketPopup();
+  if (invalidate) {
+    cache.clear();
+    panel.querySelector('.panel-list').replaceChildren();
+    for (const category of dashboardKinds) showCategoryCount(panel, category.kind, null);
+  }
   const refresh = panel.querySelector('.panel-refresh');
+  if (!invalidate && Date.now() - (cache.get(kind)?.fetchedAt ?? 0) < CACHE_MS) {
+    refresh.disabled = false;
+    panel.querySelector('.panel-list').removeAttribute('aria-busy');
+    filterDashboardPanel(panel);
+    return;
+  }
+  if (popupTicket?.panel === panel) closeTicketPopup();
+  for (const row of panel.querySelectorAll(`.panel-list > .ticket-row[data-kind="${kind}"]`)) row.remove();
   refresh.disabled = true;
+  panel.dataset.loadingKind = kind;
   panel.querySelector('.panel-list').setAttribute('aria-busy', 'true');
+  filterDashboardPanel(panel);
   try {
-    await fetchDashboardPanel(panel, request);
+    const loaded = await fetchDashboardPanel(panel, kind, request);
+    if (loaded && request === panelRequests.get(panel)) cache.set(kind, { fetchedAt: Date.now() });
   } finally {
     if (request === panelRequests.get(panel)) {
+      delete panel.dataset.loadingKind;
       refresh.disabled = false;
       panel.querySelector('.panel-list').removeAttribute('aria-busy');
+      filterDashboardPanel(panel);
     }
   }
 }
 
-async function fetchDashboardPanel(panel, request) {
+async function fetchDashboardPanel(panel, kind, request) {
   const status = panel.dataset.panel;
   const isBanPanel = status === 'ban-petitions' || status === 'banned-users';
-  const queries = isBanPanel
-    ? [db.rpc('moderator_ban_cases', { p_archive: status === 'banned-users' })]
-    : dashboardKinds.map(({ rpc }) => db.rpc(rpc, { p_status: status, p_limit: 500 }));
-  const results = await Promise.all(queries);
-  if (request !== panelRequests.get(panel)) return;
-  const error = results.find((result) => result.error)?.error;
+  const kindInfo = dashboardKinds.find((entry) => entry.kind === kind);
+  const result = isBanPanel
+    ? await db.rpc('moderator_ban_cases', { p_archive: status === 'banned-users' })
+    : await db.rpc(kindInfo.rpc, { p_status: status, p_limit: 500 });
+  if (request !== panelRequests.get(panel)) return false;
+  const error = result.error;
   if (error) {
     const code = await errorCode(error);
     if (code === 'not_moderator' || code === 'not_signed_in') {
       await signOutHere();
       showLogin(messageFor(code));
-      return;
+      return false;
     }
     say(messageFor(code), 'error');
-    return;
+    return false;
   }
 
-  const tabs = panel.querySelector('.panel-tabs');
   const list = panel.querySelector('.panel-list');
   const warnings = [];
   if (isBanPanel) {
-    const rows = results[0].data;
+    const rows = result.data;
     const warning = await attachViolations(rows, 'original_cook_id');
     if (warning) warnings.push(warning);
-    if (request !== panelRequests.get(panel)) return;
+    if (request !== panelRequests.get(panel)) return false;
     const nodes = rows.map(renderBanCase);
     for (const node of nodes) node.setAttribute('name', `tickets-${status}`);
     if (popupTicket?.panel === panel) closeTicketPopup();
     list.replaceChildren(...nodes.map(ticketRow));
   } else {
-    const categories = [];
-    for (const [index, kindInfo] of dashboardKinds.entries()) {
-      const rows = results[index].data;
-      const [historyWarning, violationWarning] = await Promise.all([
-        attachResponses(kindInfo.history, rows),
-        attachViolations(rows, kindInfo.owner),
-      ]);
-      if (historyWarning) warnings.push(historyWarning);
-      if (violationWarning) warnings.push(violationWarning);
-      if (request !== panelRequests.get(panel)) return;
-      currentStatus = status;
-      currentKind = kindInfo.kind;
-      const nodes = dashboardGroups(kindInfo.kind, rows);
-      for (const node of nodes) {
-        node.dataset.kind = kindInfo.kind;
-        node.setAttribute('name', `tickets-${status}`);
-      }
-      categories.push({ ...kindInfo, nodes });
+    const rows = result.data;
+    const [historyWarning, violationWarning] = await Promise.all([
+      attachResponses(kindInfo.history, rows),
+      attachViolations(rows, kindInfo.owner),
+    ]);
+    if (historyWarning) warnings.push(historyWarning);
+    if (violationWarning) warnings.push(violationWarning);
+    if (request !== panelRequests.get(panel)) return false;
+    currentStatus = status;
+    currentKind = kind;
+    const nodes = dashboardGroups(kind, rows);
+    for (const node of nodes) {
+      node.dataset.kind = kind;
+      node.setAttribute('name', `tickets-${status}`);
     }
     if (popupTicket?.panel === panel) closeTicketPopup();
-    list.replaceChildren(...categories.flatMap(({ nodes }) => nodes.map(ticketRow)));
-    tabs.replaceChildren(...categories.map(({ kind, nodes }) => {
-      const tab = el('button', `${kind[0].toUpperCase()}${kind.slice(1)} (${nodes.length.toLocaleString()})`, 'panel-tab');
+    for (const row of list.querySelectorAll(`.ticket-row[data-kind="${kind}"]`)) row.remove();
+    list.append(...nodes.map(ticketRow));
+    showCategoryCount(panel, kind, nodes.length);
+  }
+  filterDashboardPanel(panel);
+  if (warnings.length) say([...new Set(warnings)].join(' '), 'error');
+  return true;
+}
+
+async function loadDashboard(invalidate = false) {
+  say('Loading cases…');
+  const panels = [...document.querySelectorAll('.dashboard-panel')];
+  await Promise.all(panels.map((panel) => loadDashboardPanel(panel, invalidate)));
+  if (!$('status').classList.contains('error')) say('');
+}
+
+for (const panel of document.querySelectorAll('.dashboard-panel')) {
+  const tabs = panel.querySelector('.panel-tabs');
+  if (tabs) {
+    panel.dataset.kind = 'recipes';
+    tabs.replaceChildren(...dashboardKinds.map(({ kind }) => {
+      const tab = el('button', `${kind[0].toUpperCase()}${kind.slice(1)}`, 'panel-tab');
       tab.type = 'button';
       tab.role = 'tab';
       tab.dataset.kind = kind;
@@ -383,25 +440,14 @@ async function fetchDashboardPanel(panel, request) {
           button.setAttribute('aria-selected', String(button === tab));
         }
         filterDashboardPanel(panel);
+        void loadDashboardPanel(panel);
       });
       return tab;
     }));
   }
-  filterDashboardPanel(panel);
-  if (warnings.length) say([...new Set(warnings)].join(' '), 'error');
-}
-
-async function loadDashboard() {
-  say('Loading cases…');
-  const panels = [...document.querySelectorAll('.dashboard-panel')];
-  await Promise.all(panels.map((panel) => loadDashboardPanel(panel)));
-  if (!$('status').classList.contains('error')) say('');
-}
-
-for (const panel of document.querySelectorAll('.dashboard-panel')) {
   panel.querySelector('.panel-search').addEventListener('input', () => filterDashboardPanel(panel));
   panel.querySelector('.panel-refresh').addEventListener('click', async () => {
-    await loadDashboardPanel(panel);
+    await loadDashboardPanel(panel, true);
   });
   panel.addEventListener('click', () => {
     currentStatus = panel.dataset.panel;
@@ -419,7 +465,7 @@ document.querySelectorAll('.panel-list').forEach((list) => {
 });
 
 async function refreshReports() {
-  await loadDashboard();
+  await loadDashboard(true);
 }
 
 // ---------------------------------------------------------------- reports
