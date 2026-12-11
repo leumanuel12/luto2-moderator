@@ -2,7 +2,7 @@
 
 > Published copy of the moderator/ folder in the Luto2 app repository. Edit the source there, then sync this deployment copy.
 
-A static web page where a Luto2 moderator reviews reports. A Recipes / Comments / Cooks switch picks the queue. It lists reports, dismisses them, and deletes a reported recipe together with its photo, deletes a reported comment, or clears a reported cook's About Me.
+A static web page where a Luto2 moderator reviews reports. The dashboard shows New Cases, Dismissed, Removed, Ban Petitions and Ban Status together. The first three sections have Recipes / Comments / Cooks tabs and a local search field. Expanding a row reveals the existing report details and actions: dismiss, delete a reported recipe together with its photo, delete a reported comment, or clear a reported cook's About Me. The dashboard uses real queue counts; the illustrative LC case numbers in the design are deferred.
 
 The page is public. It holds only the project's publishable key and is useless without a moderator login. Every moderator power is checked on the server:
 
@@ -28,6 +28,8 @@ The source is the durable private action audit, with cook-ID snapshots retained 
 
 Run `node scripts/check-moderator.mjs` from the app checkout with Node 22 and Chrome (or pass the browser executable path) for fixture-only checks at exact 390px and 1280px viewport widths. Database regressions in `supabase/tests/moderator_violation_counts.sql` and `moderator_violation_security.sql` are staging-only rolled-back transactions.
 
+Run `node scripts/check-moderator-dashboard.mjs` for a fixture-only DOM check of all five sections, category counts, tab switching and per-section search. It requires the project's installed development dependencies.
+
 The ban backend is deployed on staging and production. `moderate-cook` version 1 checks the caller's session and moderator role itself; its service-only database functions cannot be invoked by ordinary cooks. Publish the matching app update and moderator UI after deploying the database/endpoint changes.
 
 ## Report response workflow
@@ -44,7 +46,7 @@ The response modal uses short dropdown labels with a full response preview and f
 
 - `index.html`: the markup, a Content-Security-Policy and the pinned supabase-js 2.120.0 (jsDelivr, with an SRI hash).
 - `app.js`: sign-in, the report queue, the actions. All report and recipe text is written with `textContent`.
-- `style.css`: the styles, matching the app's dark theme (`src/styles/theme.ts`): the brand-red header, Manrope type, the app's radii, yellow selected chips, and black delete buttons. The page is dark only.
+- `style.css`: the styles, matching the app's dark theme (`src/styles/theme.ts`): the brand-red header, Manrope type, dark dashboard panels, red selected tabs, and black delete buttons. The page is dark only.
 - `images/`: the white Luto2 logo and the app icon (favicon), copied from `assets/`.
 - `fonts/`: Manrope 400/500/600/800 from `@expo-google-fonts/manrope`, under the SIL Open Font License (`fonts/OFL.txt`).
 

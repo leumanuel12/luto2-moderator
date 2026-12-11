@@ -58,6 +58,7 @@ let currentStatus = 'open';
 // 'recipes', 'comments' or 'cooks': which kind of report the queue lists.
 let currentKind = 'recipes';
 let reportRequest = 0;
+let dashboardRequest = 0;
 let busy = false;
 
 function say(message, tone = '') {
@@ -133,6 +134,7 @@ async function isAdmin() {
 }
 
 function showLogin(message = '') {
+  ++dashboardRequest;
   closeMods();
   $('assign-mods').hidden = true;
   $('queue').hidden = true;
@@ -141,6 +143,9 @@ function showLogin(message = '') {
   $('login-error').textContent = message;
   $('password').value = '';
   $('groups').replaceChildren();
+  for (const panel of document.querySelectorAll('.dashboard-panel')) {
+    panel.querySelector('.panel-list').replaceChildren();
+  }
 }
 
 async function showQueue(session) {
@@ -154,7 +159,7 @@ async function showQueue(session) {
   $('account').hidden = false;
   $('queue').hidden = false;
   $('assign-mods').hidden = !(await isAdmin());
-  await loadReports();
+  await loadDashboard();
 }
 
 $('login-form').addEventListener('submit', async (event) => {
@@ -195,6 +200,134 @@ $('sign-out').addEventListener('click', async () => {
 db.auth.onAuthStateChange((event) => {
   if (event === 'SIGNED_OUT') showLogin();
 });
+
+// --------------------------------------------------------------- dashboard
+
+const dashboardKinds = [
+  { kind: 'recipes', rpc: 'moderator_reports', owner: 'recipe_owner_id', history: 'recipe' },
+  { kind: 'comments', rpc: 'moderator_comment_reports', owner: 'comment_author_id', history: 'comment' },
+  { kind: 'cooks', rpc: 'moderator_cook_reports', owner: 'cook_id', history: 'cook' },
+];
+function dashboardGroups(kind, rows) {
+  if (kind === 'recipes') return groupByRecipe(rows).map(renderGroup);
+  const groups = new Map();
+  for (const row of rows) {
+    const key = kind === 'comments' ? commentKey(row) : cookKey(row);
+    if (!groups.has(key)) groups.set(key, { [kind === 'comments' ? 'comment' : 'cook']: row, reports: [] });
+    groups.get(key).reports.push(row);
+  }
+  return [...groups.values()].map(kind === 'comments' ? renderCommentGroup : renderCookGroup);
+}
+
+function filterDashboardPanel(panel) {
+  const search = panel.querySelector('.panel-search').value.trim().toLocaleLowerCase();
+  const selected = panel.dataset.kind || 'recipes';
+  const rows = panel.querySelectorAll('.panel-list > .group');
+  let shown = 0;
+  for (const row of rows) {
+    const wrongKind = row.dataset.kind && row.dataset.kind !== selected;
+    row.hidden = wrongKind || !row.textContent.toLocaleLowerCase().includes(search);
+    if (!row.hidden) shown += 1;
+  }
+  panel.querySelector('.panel-empty')?.remove();
+  if (!shown) {
+    const empty = el('p', search ? 'No matching cases.' : 'No cases here.', 'panel-empty');
+    panel.querySelector('.panel-list').append(empty);
+  }
+}
+
+async function loadDashboardPanel(panel, request) {
+  const status = panel.dataset.panel;
+  const isBanPanel = status === 'ban-petitions' || status === 'banned-users';
+  const queries = isBanPanel
+    ? [db.rpc('moderator_ban_cases', { p_archive: status === 'banned-users' })]
+    : dashboardKinds.map(({ rpc }) => db.rpc(rpc, { p_status: status, p_limit: 500 }));
+  const results = await Promise.all(queries);
+  if (request !== dashboardRequest) return;
+  const error = results.find((result) => result.error)?.error;
+  if (error) {
+    const code = await errorCode(error);
+    if (code === 'not_moderator' || code === 'not_signed_in') {
+      await signOutHere();
+      showLogin(messageFor(code));
+      return;
+    }
+    panel.querySelector('.panel-list').replaceChildren(el('p', messageFor(code), 'panel-empty'));
+    return;
+  }
+
+  const tabs = panel.querySelector('.panel-tabs');
+  const list = panel.querySelector('.panel-list');
+  const warnings = [];
+  if (isBanPanel) {
+    const rows = results[0].data;
+    const warning = await attachViolations(rows, 'original_cook_id');
+    if (warning) warnings.push(warning);
+    if (request !== dashboardRequest) return;
+    const nodes = rows.map(renderBanCase);
+    for (const node of nodes) node.removeAttribute('name');
+    list.replaceChildren(...nodes);
+  } else {
+    const categories = [];
+    for (const [index, kindInfo] of dashboardKinds.entries()) {
+      const rows = results[index].data;
+      const [historyWarning, violationWarning] = await Promise.all([
+        attachResponses(kindInfo.history, rows),
+        attachViolations(rows, kindInfo.owner),
+      ]);
+      if (historyWarning) warnings.push(historyWarning);
+      if (violationWarning) warnings.push(violationWarning);
+      if (request !== dashboardRequest) return;
+      currentStatus = status;
+      currentKind = kindInfo.kind;
+      const nodes = dashboardGroups(kindInfo.kind, rows);
+      for (const node of nodes) {
+        node.dataset.kind = kindInfo.kind;
+        node.removeAttribute('name');
+      }
+      categories.push({ ...kindInfo, nodes });
+    }
+    list.replaceChildren(...categories.flatMap(({ nodes }) => nodes));
+    tabs.replaceChildren(...categories.map(({ kind, nodes }) => {
+      const tab = el('button', `${kind[0].toUpperCase()}${kind.slice(1)} (${nodes.length.toLocaleString()})`, 'panel-tab');
+      tab.type = 'button';
+      tab.role = 'tab';
+      tab.dataset.kind = kind;
+      tab.setAttribute('aria-selected', String((panel.dataset.kind || 'recipes') === kind));
+      tab.addEventListener('click', () => {
+        panel.dataset.kind = kind;
+        for (const button of tabs.querySelectorAll('.panel-tab')) {
+          button.setAttribute('aria-selected', String(button === tab));
+        }
+        filterDashboardPanel(panel);
+      });
+      return tab;
+    }));
+  }
+  filterDashboardPanel(panel);
+  if (warnings.length) say([...new Set(warnings)].join(' '), 'error');
+}
+
+async function loadDashboard() {
+  const request = ++dashboardRequest;
+  say('Loading cases…');
+  const panels = [...document.querySelectorAll('.dashboard-panel')];
+  await Promise.all(panels.map((panel) => loadDashboardPanel(panel, request)));
+  if (request === dashboardRequest && !$('status').classList.contains('error')) say('');
+}
+
+for (const panel of document.querySelectorAll('.dashboard-panel')) {
+  panel.querySelector('.panel-search').addEventListener('input', () => filterDashboardPanel(panel));
+  panel.addEventListener('click', () => {
+    currentStatus = panel.dataset.panel;
+    currentKind = panel.dataset.kind || panel.dataset.panel;
+  }, { capture: true });
+}
+$('dashboard-refresh').addEventListener('click', () => loadDashboard());
+
+async function refreshReports() {
+  await loadDashboard();
+}
 
 // ---------------------------------------------------------------- reports
 
@@ -479,11 +612,11 @@ async function removeComment(row) {
       say('');
       return;
     }
-    await loadReports();
+    await refreshReports();
     say(messageFor(code), 'error');
     return;
   }
-  await loadReports();
+  await refreshReports();
   responseSent(`Comment deleted. Response sent for ${data} report(s).`);
 }
 
@@ -658,11 +791,11 @@ async function clearAbout(row) {
       say('');
       return;
     }
-    await loadReports();
+    await refreshReports();
     say(messageFor(code), 'error');
     return;
   }
-  await loadReports();
+  await refreshReports();
   responseSent(`About Me cleared. Response sent for ${data} report(s).`);
 }
 
@@ -901,7 +1034,7 @@ async function dismiss(reportIds) {
     }
   }
   busy = false;
-  await loadReports();
+  await refreshReports();
   if (failure) say(messageFor(failure), 'error');
   else responseSent(reportIds.length === 1 ? 'Report dismissed. Response sent.' : `${reportIds.length} reports dismissed. Responses sent.`);
 }
@@ -946,11 +1079,11 @@ async function removeRecipe(row) {
       say('');
       return;
     }
-    await loadReports();
+    await refreshReports();
     say(messageFor(code), 'error');
     return;
   }
-  await loadReports();
+  await refreshReports();
   const photos = data.photos_removed === 1 ? '1 photo' : `${data.photos_removed} photos`;
   responseSent(`Recipe and ${photos} deleted. Response sent for ${data.reports_resolved} report(s).`);
 }
@@ -961,7 +1094,7 @@ async function banCook(row) {
   busy = true;
   const result = await db.rpc('moderator_ban_cook', { p_cook_id: row.cook_id, ...response });
   busy = false;
-  await loadReports();
+  await refreshReports();
   if (result.error) say(messageFor(await errorCode(result.error)), 'error');
   else responseSent('Cook banned. Notices sent. Case moved to Ban Petition.');
 }
@@ -984,8 +1117,9 @@ function renderBanCase(row) {
   node.dataset.key = row.id;
   appendViolations(node, row);
   node.querySelector('.title').textContent = `${row.display_name} (@${row.username})`;
-  node.querySelector('.byline').textContent = `Banned ${formatDate(row.created_at)} · Case ${row.id}`;
   const statuses = { pending: 'Awaiting petition', appealed: 'Petition received', deleting: 'Deletion in progress', permanent: 'Account deleted', lifted: 'Ban lifted' };
+  node.querySelector('.byline').textContent = `${statuses[row.status] ?? row.status} · banned ${formatDate(row.created_at)}`;
+  node.querySelector('.counts').textContent = `Case ${row.id}`;
   node.querySelector('.badge').textContent = statuses[row.status] ?? row.status;
   const content = node.querySelector('.recipe');
   content.append(el('h3', 'Ban notice'), el('p', row.ban_message, 'details'));
@@ -1007,7 +1141,7 @@ function renderBanCase(row) {
       busy = true;
       const result = await db.rpc('moderator_record_ban_petition', { p_case_id: row.id, p_petition: text.value });
       busy = false;
-      await loadReports();
+      await refreshReports();
       if (result.error) say(messageFor(await errorCode(result.error)), 'error');
       else responseSent('Emailed petition recorded.');
     });
@@ -1052,7 +1186,7 @@ async function decideBan(row, decision) {
     : await db.functions.invoke('moderate-cook', { body: { case_id: row.id,
         response_code: response.p_response_code, response_details: response.p_response_details } });
   busy = false;
-  await loadReports();
+  await refreshReports();
   if (result.error) say(messageFor(await errorCode(result.error)), 'error');
   else responseSent(decision === 'lift' ? 'Ban lifted. Explanation sent to the cook.' : 'Account permanently deleted. Case retained in Ban Status.');
 }

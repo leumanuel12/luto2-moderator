@@ -13,19 +13,19 @@
   <link rel="icon" type="image/png" href="images/icon.png">
   <link rel="preload" href="fonts/Manrope_400Regular.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="preload" href="fonts/Manrope_600SemiBold.ttf" as="font" type="font/ttf" crossorigin>
-  <link rel="stylesheet" href="style.css?v=20261211-violation-history">
+  <link rel="stylesheet" href="style.css?v=20261211-dashboard">
   <!-- supabase-js 2.120.0, pinned and checked against its hash. -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"
     integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV"
     crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-  <script type="module" src="app.js?v=20261211-violation-history"></script>
+  <script type="module" src="app.js?v=20261211-dashboard"></script>
 </head>
 <body>
   <header class="brandbar">
     <div class="brandbar-inner">
       <h1 class="brand">
-        <img src="images/logo-white.png" alt="Luto2" width="88" height="34">
-        <span class="brand-label">Moderation</span>
+        <img src="images/logo-white.png" alt="Luto2" width="106" height="41">
+        <span class="brand-label">Moderation tool</span>
       </h1>
       <div class="account" id="account" hidden>
         <span id="who"></span>
@@ -57,8 +57,36 @@
     </section>
 
     <section id="queue" aria-labelledby="queue-title" hidden>
+      <h2 id="queue-title" class="visually-hidden">Moderation dashboard</h2>
+      <div id="dashboard" class="dashboard">
+        <section class="dashboard-panel new-cases" data-panel="open" aria-labelledby="open-title">
+          <div class="panel-heading"><h3 id="open-title">New Cases</h3><input type="search" class="panel-search" aria-label="Search new cases" placeholder="Search a case number" autocomplete="off"></div>
+          <div class="panel-tabs" role="tablist" aria-label="New cases categories"></div>
+          <div class="panel-list" role="tabpanel"></div>
+        </section>
+        <section class="dashboard-panel dismissed-cases" data-panel="dismissed" aria-labelledby="dismissed-title">
+          <div class="panel-heading"><h3 id="dismissed-title">Dismissed</h3><input type="search" class="panel-search" aria-label="Search dismissed cases" placeholder="Search a case number" autocomplete="off"></div>
+          <div class="panel-tabs" role="tablist" aria-label="Dismissed categories"></div>
+          <div class="panel-list" role="tabpanel"></div>
+        </section>
+        <section class="dashboard-panel removed-cases" data-panel="removed" aria-labelledby="removed-title">
+          <div class="panel-heading"><h3 id="removed-title">Removed</h3><input type="search" class="panel-search" aria-label="Search removed cases" placeholder="Search a case number" autocomplete="off"></div>
+          <div class="panel-tabs" role="tablist" aria-label="Removed categories"></div>
+          <div class="panel-list" role="tabpanel"></div>
+        </section>
+        <section class="dashboard-panel petitions-cases" data-panel="ban-petitions" aria-labelledby="petitions-title">
+          <div class="panel-heading"><h3 id="petitions-title">Ban Petitions</h3><input type="search" class="panel-search" aria-label="Search ban petitions" placeholder="Search a case number" autocomplete="off"></div>
+          <div class="panel-list" role="list"></div>
+        </section>
+        <section class="dashboard-panel status-cases" data-panel="banned-users" aria-labelledby="ban-status-title">
+          <div class="panel-heading"><h3 id="ban-status-title">Ban Status</h3><input type="search" class="panel-search" aria-label="Search ban status" placeholder="Search a case number" autocomplete="off"></div>
+          <div class="panel-list" role="list"></div>
+        </section>
+      </div>
+      <button type="button" id="dashboard-refresh" class="secondary">Refresh cases</button>
+      <div class="legacy-queue" hidden>
       <div class="toolbar">
-        <h2 id="queue-title">Reports</h2>
+        <h2>Reports</h2>
         <div class="filters" role="radiogroup" aria-label="What was reported">
           <label class="chip"><input type="radio" name="kind" value="recipes" checked> Recipes</label>
           <label class="chip"><input type="radio" name="kind" value="comments"> Comments</label>
@@ -75,6 +103,7 @@
       </div>
       <p id="summary" class="summary"></p>
       <div id="groups"></div>
+      </div>
     </section>
   </main>
 
