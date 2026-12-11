@@ -13,12 +13,12 @@
   <link rel="icon" type="image/png" href="images/icon.png">
   <link rel="preload" href="fonts/Manrope_400Regular.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="preload" href="fonts/Manrope_600SemiBold.ttf" as="font" type="font/ttf" crossorigin>
-  <link rel="stylesheet" href="style.css?v=20261211-ban-petitions">
+  <link rel="stylesheet" href="style.css?v=20261211-violation-history">
   <!-- supabase-js 2.120.0, pinned and checked against its hash. -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"
     integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV"
     crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-  <script type="module" src="app.js?v=20261211-ban-petitions"></script>
+  <script type="module" src="app.js?v=20261211-violation-history"></script>
 </head>
 <body>
   <header class="brandbar">
@@ -64,7 +64,7 @@
           <label class="chip"><input type="radio" name="kind" value="comments"> Comments</label>
           <label class="chip"><input type="radio" name="kind" value="cooks"> Cooks</label>
           <label class="chip"><input type="radio" name="kind" value="ban-petitions"> Ban Petition</label>
-          <label class="chip"><input type="radio" name="kind" value="banned-users"> Banned Users</label>
+          <label class="chip"><input type="radio" name="kind" value="banned-users"> Ban Status</label>
         </div>
         <div id="status-filters" class="filters" role="radiogroup" aria-label="Which reports">
           <label class="chip"><input type="radio" name="status" value="open" checked> Open</label>
