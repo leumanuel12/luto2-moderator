@@ -13,12 +13,12 @@
   <link rel="icon" type="image/png" href="images/icon.png">
   <link rel="preload" href="fonts/Manrope_400Regular.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="preload" href="fonts/Manrope_600SemiBold.ttf" as="font" type="font/ttf" crossorigin>
-  <link rel="stylesheet" href="style.css?v=20261211-compact">
+  <link rel="stylesheet" href="style.css?v=20261211-ticket-popup">
   <!-- supabase-js 2.120.0, pinned and checked against its hash. -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"
     integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV"
     crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-  <script type="module" src="app.js?v=20261211-compact"></script>
+  <script type="module" src="app.js?v=20261211-ticket-popup"></script>
 </head>
 <body>
   <header class="brandbar">
@@ -60,30 +60,29 @@
       <h2 id="queue-title" class="visually-hidden">Moderation dashboard</h2>
       <div id="dashboard" class="dashboard">
         <section class="dashboard-panel new-cases" data-panel="open" aria-labelledby="open-title">
-          <div class="panel-heading"><h3 id="open-title">New Cases</h3><input type="search" class="panel-search" aria-label="Search new cases" placeholder="Search cases" autocomplete="off"></div>
+          <div class="panel-heading"><h3 id="open-title">New Cases</h3><input type="search" class="panel-search" aria-label="Search new cases" placeholder="Search cases" autocomplete="off"><button type="button" class="panel-refresh" aria-label="Refresh new cases">↻</button></div>
           <div class="panel-tabs" role="tablist" aria-label="New cases categories"></div>
           <div class="panel-list" role="tabpanel"></div>
         </section>
         <section class="dashboard-panel dismissed-cases" data-panel="dismissed" aria-labelledby="dismissed-title">
-          <div class="panel-heading"><h3 id="dismissed-title">Dismissed</h3><input type="search" class="panel-search" aria-label="Search dismissed cases" placeholder="Search cases" autocomplete="off"></div>
+          <div class="panel-heading"><h3 id="dismissed-title">Dismissed</h3><input type="search" class="panel-search" aria-label="Search dismissed cases" placeholder="Search cases" autocomplete="off"><button type="button" class="panel-refresh" aria-label="Refresh dismissed cases">↻</button></div>
           <div class="panel-tabs" role="tablist" aria-label="Dismissed categories"></div>
           <div class="panel-list" role="tabpanel"></div>
         </section>
         <section class="dashboard-panel removed-cases" data-panel="removed" aria-labelledby="removed-title">
-          <div class="panel-heading"><h3 id="removed-title">Removed</h3><input type="search" class="panel-search" aria-label="Search removed cases" placeholder="Search cases" autocomplete="off"></div>
+          <div class="panel-heading"><h3 id="removed-title">Removed</h3><input type="search" class="panel-search" aria-label="Search removed cases" placeholder="Search cases" autocomplete="off"><button type="button" class="panel-refresh" aria-label="Refresh removed cases">↻</button></div>
           <div class="panel-tabs" role="tablist" aria-label="Removed categories"></div>
           <div class="panel-list" role="tabpanel"></div>
         </section>
         <section class="dashboard-panel petitions-cases" data-panel="ban-petitions" aria-labelledby="petitions-title">
-          <div class="panel-heading"><h3 id="petitions-title">Ban Petitions</h3><input type="search" class="panel-search" aria-label="Search ban petitions" placeholder="Search cases" autocomplete="off"></div>
+          <div class="panel-heading"><h3 id="petitions-title">Ban Petitions</h3><input type="search" class="panel-search" aria-label="Search ban petitions" placeholder="Search cases" autocomplete="off"><button type="button" class="panel-refresh" aria-label="Refresh ban petitions">↻</button></div>
           <div class="panel-list" role="list"></div>
         </section>
         <section class="dashboard-panel status-cases" data-panel="banned-users" aria-labelledby="ban-status-title">
-          <div class="panel-heading"><h3 id="ban-status-title">Ban Status</h3><input type="search" class="panel-search" aria-label="Search ban status" placeholder="Search cases" autocomplete="off"></div>
+          <div class="panel-heading"><h3 id="ban-status-title">Ban Status</h3><input type="search" class="panel-search" aria-label="Search ban status" placeholder="Search cases" autocomplete="off"><button type="button" class="panel-refresh" aria-label="Refresh ban status">↻</button></div>
           <div class="panel-list" role="list"></div>
         </section>
       </div>
-      <button type="button" id="dashboard-refresh" class="secondary">Refresh cases</button>
       <div class="legacy-queue" hidden>
       <div class="toolbar">
         <h2>Reports</h2>
@@ -160,6 +159,11 @@
       <button value="confirm" id="confirm-mod-action"></button>
       <button value="cancel" class="secondary" autofocus>Cancel</button>
     </form>
+  </dialog>
+
+  <dialog id="ticket-popup" aria-label="Ticket details" closedby="closerequest">
+    <button type="button" id="ticket-popup-close" class="secondary" aria-label="Close ticket popup" autofocus>Close</button>
+    <div id="ticket-popup-content"></div>
   </dialog>
 
   <!-- One reported recipe per row; opening one closes the others (name). -->

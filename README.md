@@ -2,7 +2,7 @@
 
 > Published copy of the moderator/ folder in the Luto2 app repository. Edit the source there, then sync this deployment copy.
 
-A static web page where a Luto2 moderator reviews reports. The dashboard shows New Cases, Dismissed, Removed, Ban Petitions and Ban Status together. The first three sections have Recipes / Comments / Cooks tabs and a local search field. Expanding a row reveals the existing report details and actions: dismiss, delete a reported recipe together with its photo, delete a reported comment, or clear a reported cook's About Me. The dashboard uses real queue counts; the illustrative LC case numbers in the design are deferred.
+A static web page where a Luto2 moderator reviews reports. The dashboard shows New Cases, Dismissed, Removed, Ban Petitions and Ban Status together. Each section has its own refresh button and search field; the first three also have Recipes / Comments / Cooks tabs. Expanding a row reveals the existing report details and actions, and the arrow button opens those same details in a popup. The dashboard uses real queue counts; the illustrative LC case numbers in the design are deferred.
 
 The page is public. It holds only the project's publishable key and is useless without a moderator login. Every moderator power is checked on the server:
 

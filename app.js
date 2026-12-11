@@ -58,7 +58,8 @@ let currentStatus = 'open';
 // 'recipes', 'comments' or 'cooks': which kind of report the queue lists.
 let currentKind = 'recipes';
 let reportRequest = 0;
-let dashboardRequest = 0;
+const panelRequests = new WeakMap();
+let popupTicket = null;
 let busy = false;
 
 function say(message, tone = '') {
@@ -134,7 +135,10 @@ async function isAdmin() {
 }
 
 function showLogin(message = '') {
-  ++dashboardRequest;
+  closeTicketPopup();
+  for (const panel of document.querySelectorAll('.dashboard-panel')) {
+    panelRequests.set(panel, (panelRequests.get(panel) ?? 0) + 1);
+  }
   closeMods();
   $('assign-mods').hidden = true;
   $('queue').hidden = true;
@@ -203,6 +207,44 @@ db.auth.onAuthStateChange((event) => {
 
 // --------------------------------------------------------------- dashboard
 
+function closeTicketPopup() {
+  const dialog = $('ticket-popup');
+  if (dialog.open) dialog.close();
+  restoreTicketPopup();
+}
+
+function restoreTicketPopup() {
+  if (!popupTicket) return;
+  const { node, placeholder } = popupTicket;
+  node.querySelector('.group').open = false;
+  placeholder.replaceWith(node);
+  popupTicket = null;
+}
+
+function openTicketPopup(button) {
+  const node = button.closest('.ticket-row');
+  const panel = node.closest('.dashboard-panel');
+  if (!panel) return;
+  closeTicketPopup();
+  const placeholder = document.createComment('Ticket popup position');
+  node.replaceWith(placeholder);
+  popupTicket = { node, placeholder, panel };
+  currentStatus = panel.dataset.panel;
+  currentKind = node.dataset.kind || panel.dataset.panel;
+  $('ticket-popup').setAttribute('aria-label', `Ticket details: ${node.querySelector('.title').textContent}`);
+  $('ticket-popup-content').append(node);
+  node.querySelector('.group').open = true;
+  $('ticket-popup').showModal();
+}
+
+$('ticket-popup').addEventListener('close', restoreTicketPopup);
+$('ticket-popup-close').addEventListener('click', closeTicketPopup);
+$('ticket-popup-content').addEventListener('click', () => {
+  if (!popupTicket) return;
+  currentStatus = popupTicket.panel.dataset.panel;
+  currentKind = popupTicket.node.dataset.kind || currentStatus;
+}, { capture: true });
+
 const dashboardKinds = [
   { kind: 'recipes', rpc: 'moderator_reports', owner: 'recipe_owner_id', history: 'recipe' },
   { kind: 'comments', rpc: 'moderator_comment_reports', owner: 'comment_author_id', history: 'comment' },
@@ -219,10 +261,20 @@ function dashboardGroups(kind, rows) {
   return [...groups.values()].map(kind === 'comments' ? renderCommentGroup : renderCookGroup);
 }
 
+function ticketRow(details) {
+  const row = el('div', null, 'ticket-row');
+  row.dataset.kind = details.dataset.kind || '';
+  const button = el('button', '↗', 'ticket-popout');
+  button.type = 'button';
+  button.setAttribute('aria-label', `Open ${details.querySelector('.title').textContent} in popup`);
+  row.append(details, button);
+  return row;
+}
+
 function filterDashboardPanel(panel) {
   const search = panel.querySelector('.panel-search').value.trim().toLocaleLowerCase();
   const selected = panel.dataset.kind || 'recipes';
-  const rows = panel.querySelectorAll('.panel-list > .group');
+  const rows = panel.querySelectorAll('.panel-list > .ticket-row');
   let shown = 0;
   for (const row of rows) {
     const wrongKind = row.dataset.kind && row.dataset.kind !== selected;
@@ -236,14 +288,30 @@ function filterDashboardPanel(panel) {
   }
 }
 
-async function loadDashboardPanel(panel, request) {
+async function loadDashboardPanel(panel) {
+  const request = (panelRequests.get(panel) ?? 0) + 1;
+  panelRequests.set(panel, request);
+  const refresh = panel.querySelector('.panel-refresh');
+  refresh.disabled = true;
+  panel.querySelector('.panel-list').setAttribute('aria-busy', 'true');
+  try {
+    await fetchDashboardPanel(panel, request);
+  } finally {
+    if (request === panelRequests.get(panel)) {
+      refresh.disabled = false;
+      panel.querySelector('.panel-list').removeAttribute('aria-busy');
+    }
+  }
+}
+
+async function fetchDashboardPanel(panel, request) {
   const status = panel.dataset.panel;
   const isBanPanel = status === 'ban-petitions' || status === 'banned-users';
   const queries = isBanPanel
     ? [db.rpc('moderator_ban_cases', { p_archive: status === 'banned-users' })]
     : dashboardKinds.map(({ rpc }) => db.rpc(rpc, { p_status: status, p_limit: 500 }));
   const results = await Promise.all(queries);
-  if (request !== dashboardRequest) return;
+  if (request !== panelRequests.get(panel)) return;
   const error = results.find((result) => result.error)?.error;
   if (error) {
     const code = await errorCode(error);
@@ -252,7 +320,7 @@ async function loadDashboardPanel(panel, request) {
       showLogin(messageFor(code));
       return;
     }
-    panel.querySelector('.panel-list').replaceChildren(el('p', messageFor(code), 'panel-empty'));
+    say(messageFor(code), 'error');
     return;
   }
 
@@ -263,10 +331,11 @@ async function loadDashboardPanel(panel, request) {
     const rows = results[0].data;
     const warning = await attachViolations(rows, 'original_cook_id');
     if (warning) warnings.push(warning);
-    if (request !== dashboardRequest) return;
+    if (request !== panelRequests.get(panel)) return;
     const nodes = rows.map(renderBanCase);
     for (const node of nodes) node.removeAttribute('name');
-    list.replaceChildren(...nodes);
+    if (popupTicket?.panel === panel) closeTicketPopup();
+    list.replaceChildren(...nodes.map(ticketRow));
   } else {
     const categories = [];
     for (const [index, kindInfo] of dashboardKinds.entries()) {
@@ -277,7 +346,7 @@ async function loadDashboardPanel(panel, request) {
       ]);
       if (historyWarning) warnings.push(historyWarning);
       if (violationWarning) warnings.push(violationWarning);
-      if (request !== dashboardRequest) return;
+      if (request !== panelRequests.get(panel)) return;
       currentStatus = status;
       currentKind = kindInfo.kind;
       const nodes = dashboardGroups(kindInfo.kind, rows);
@@ -287,7 +356,8 @@ async function loadDashboardPanel(panel, request) {
       }
       categories.push({ ...kindInfo, nodes });
     }
-    list.replaceChildren(...categories.flatMap(({ nodes }) => nodes));
+    if (popupTicket?.panel === panel) closeTicketPopup();
+    list.replaceChildren(...categories.flatMap(({ nodes }) => nodes.map(ticketRow)));
     tabs.replaceChildren(...categories.map(({ kind, nodes }) => {
       const tab = el('button', `${kind[0].toUpperCase()}${kind.slice(1)} (${nodes.length.toLocaleString()})`, 'panel-tab');
       tab.type = 'button';
@@ -309,21 +379,31 @@ async function loadDashboardPanel(panel, request) {
 }
 
 async function loadDashboard() {
-  const request = ++dashboardRequest;
   say('Loading cases…');
   const panels = [...document.querySelectorAll('.dashboard-panel')];
-  await Promise.all(panels.map((panel) => loadDashboardPanel(panel, request)));
-  if (request === dashboardRequest && !$('status').classList.contains('error')) say('');
+  await Promise.all(panels.map((panel) => loadDashboardPanel(panel)));
+  if (!$('status').classList.contains('error')) say('');
 }
 
 for (const panel of document.querySelectorAll('.dashboard-panel')) {
   panel.querySelector('.panel-search').addEventListener('input', () => filterDashboardPanel(panel));
+  panel.querySelector('.panel-refresh').addEventListener('click', async () => {
+    await loadDashboardPanel(panel);
+  });
   panel.addEventListener('click', () => {
     currentStatus = panel.dataset.panel;
     currentKind = panel.dataset.kind || panel.dataset.panel;
   }, { capture: true });
 }
-$('dashboard-refresh').addEventListener('click', () => loadDashboard());
+document.querySelectorAll('.panel-list').forEach((list) => {
+  list.addEventListener('click', (event) => {
+    const button = event.target.closest('.ticket-popout');
+    if (!button) return;
+    event.preventDefault();
+    event.stopPropagation();
+    openTicketPopup(button);
+  });
+});
 
 async function refreshReports() {
   await loadDashboard();
