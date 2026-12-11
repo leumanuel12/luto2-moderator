@@ -250,6 +250,19 @@ const dashboardKinds = [
   { kind: 'comments', rpc: 'moderator_comment_reports', owner: 'comment_author_id', history: 'comment' },
   { kind: 'cooks', rpc: 'moderator_cook_reports', owner: 'cook_id', history: 'cook' },
 ];
+// Older browsers without named details still keep one ticket open per bucket.
+if (!Object.hasOwn(window.HTMLDetailsElement.prototype, 'name')) {
+  document.addEventListener('toggle', (event) => {
+    const details = event.target;
+    if (!(details instanceof window.HTMLDetailsElement) || !details.open) return;
+    const name = details.getAttribute('name');
+    if (!name) return;
+    for (const other of document.querySelectorAll(`details[name="${CSS.escape(name)}"]`)) {
+      if (other !== details) other.open = false;
+    }
+  }, { capture: true });
+}
+
 function dashboardGroups(kind, rows) {
   if (kind === 'recipes') return groupByRecipe(rows).map(renderGroup);
   const groups = new Map();
@@ -333,7 +346,7 @@ async function fetchDashboardPanel(panel, request) {
     if (warning) warnings.push(warning);
     if (request !== panelRequests.get(panel)) return;
     const nodes = rows.map(renderBanCase);
-    for (const node of nodes) node.removeAttribute('name');
+    for (const node of nodes) node.setAttribute('name', `tickets-${status}`);
     if (popupTicket?.panel === panel) closeTicketPopup();
     list.replaceChildren(...nodes.map(ticketRow));
   } else {
@@ -352,7 +365,7 @@ async function fetchDashboardPanel(panel, request) {
       const nodes = dashboardGroups(kindInfo.kind, rows);
       for (const node of nodes) {
         node.dataset.kind = kindInfo.kind;
-        node.removeAttribute('name');
+        node.setAttribute('name', `tickets-${status}`);
       }
       categories.push({ ...kindInfo, nodes });
     }
