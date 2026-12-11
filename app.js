@@ -137,6 +137,7 @@ async function isAdmin() {
 }
 
 function showLogin(message = '') {
+  countsRequest++;
   closeTicketPopup();
   for (const panel of document.querySelectorAll('.dashboard-panel')) {
     panelRequests.set(panel, (panelRequests.get(panel) ?? 0) + 1);
@@ -258,6 +259,7 @@ const dashboardKinds = [
   { kind: 'comments', rpc: 'moderator_comment_reports', owner: 'comment_author_id', history: 'comment' },
   { kind: 'cooks', rpc: 'moderator_cook_reports', owner: 'cook_id', history: 'cook' },
 ];
+let countsRequest = 0;
 // Older browsers without named details still keep one ticket open per bucket.
 if (!Object.hasOwn(window.HTMLDetailsElement.prototype, 'name')) {
   document.addEventListener('toggle', (event) => {
@@ -323,6 +325,21 @@ function showCategoryCount(panel, kind, count) {
   if (tab) tab.textContent = `${kind[0].toUpperCase()}${kind.slice(1)}${count == null ? '' : ` (${count.toLocaleString()})`}`;
 }
 
+// Fetch only the nine distinct case totals; ticket details stay in the active tab.
+async function loadDashboardCounts() {
+  const request = ++countsRequest;
+  const { data, error } = await db.rpc('moderator_report_counts');
+  if (request !== countsRequest) return;
+  if (error) {
+    say('Case counts could not be loaded. Refresh to retry.', 'error');
+    return;
+  }
+  for (const { status, kind, case_count } of data) {
+    const panel = document.querySelector(`.dashboard-panel[data-panel="${status}"]`);
+    if (panel) showCategoryCount(panel, kind, Number(case_count));
+  }
+}
+
 async function loadDashboardPanel(panel, invalidate = false) {
   const request = (panelRequests.get(panel) ?? 0) + 1;
   panelRequests.set(panel, request);
@@ -332,7 +349,6 @@ async function loadDashboardPanel(panel, invalidate = false) {
   if (invalidate) {
     cache.clear();
     panel.querySelector('.panel-list').replaceChildren();
-    for (const category of dashboardKinds) showCategoryCount(panel, category.kind, null);
   }
   const refresh = panel.querySelector('.panel-refresh');
   if (!invalidate && Date.now() - (cache.get(kind)?.fetchedAt ?? 0) < CACHE_MS) {
@@ -410,7 +426,6 @@ async function fetchDashboardPanel(panel, kind, request) {
     if (popupTicket?.panel === panel) closeTicketPopup();
     for (const row of list.querySelectorAll(`.ticket-row[data-kind="${kind}"]`)) row.remove();
     list.append(...nodes.map(ticketRow));
-    showCategoryCount(panel, kind, nodes.length);
   }
   filterDashboardPanel(panel);
   if (warnings.length) say([...new Set(warnings)].join(' '), 'error');
@@ -420,7 +435,7 @@ async function fetchDashboardPanel(panel, kind, request) {
 async function loadDashboard(invalidate = false) {
   say('Loading cases…');
   const panels = [...document.querySelectorAll('.dashboard-panel')];
-  await Promise.all(panels.map((panel) => loadDashboardPanel(panel, invalidate)));
+  await Promise.all([loadDashboardCounts(), ...panels.map((panel) => loadDashboardPanel(panel, invalidate))]);
   if (!$('status').classList.contains('error')) say('');
 }
 
@@ -447,7 +462,7 @@ for (const panel of document.querySelectorAll('.dashboard-panel')) {
   }
   panel.querySelector('.panel-search').addEventListener('input', () => filterDashboardPanel(panel));
   panel.querySelector('.panel-refresh').addEventListener('click', async () => {
-    await loadDashboardPanel(panel, true);
+    await Promise.all([loadDashboardPanel(panel, true), loadDashboardCounts()]);
   });
   panel.addEventListener('click', () => {
     currentStatus = panel.dataset.panel;
@@ -687,7 +702,7 @@ function renderCommentGroup({ comment: row, reports }) {
     actions.append(remove);
   }
   if (open.length > 1) {
-    const all = el('button', `Dismiss all ${open.length}`, 'secondary');
+    const all = el('button', `Dismiss all ${open.length}`, 'dismiss');
     all.type = 'button';
     all.addEventListener('click', () => dismiss(open.map((r) => r.report_id)));
     actions.append(all);
@@ -706,7 +721,7 @@ function renderCommentGroup({ comment: row, reports }) {
     if (report.status !== 'open') {
       appendResolution(item, report, 'comment');
     } else {
-      const button = el('button', 'Dismiss', 'secondary');
+      const button = el('button', 'Dismiss', 'dismiss');
       button.type = 'button';
       button.addEventListener('click', () => dismiss([report.report_id]));
       item.append(button);
@@ -866,7 +881,7 @@ function renderCookGroup({ cook: row, reports }) {
     actions.append(ban);
   }
   if (open.length > 1) {
-    const all = el('button', `Dismiss all ${open.length}`, 'secondary');
+    const all = el('button', `Dismiss all ${open.length}`, 'dismiss');
     all.type = 'button';
     all.addEventListener('click', () => dismiss(open.map((r) => r.report_id)));
     actions.append(all);
@@ -885,7 +900,7 @@ function renderCookGroup({ cook: row, reports }) {
     if (report.status !== 'open') {
       appendResolution(item, report, 'cook');
     } else {
-      const button = el('button', 'Dismiss', 'secondary');
+      const button = el('button', 'Dismiss', 'dismiss');
       button.type = 'button';
       button.addEventListener('click', () => dismiss([report.report_id]));
       item.append(button);
@@ -1031,7 +1046,7 @@ function renderGroup({ recipe: row, reports }) {
     actions.append(remove);
   }
   if (open.length > 1) {
-    const all = el('button', `Dismiss all ${open.length}`, 'secondary');
+    const all = el('button', `Dismiss all ${open.length}`, 'dismiss');
     all.type = 'button';
     all.addEventListener('click', () => dismiss(open.map((r) => r.report_id)));
     actions.append(all);
@@ -1054,7 +1069,7 @@ function renderGroup({ recipe: row, reports }) {
     if (report.status !== 'open') {
       appendResolution(item, report, 'recipe');
     } else {
-      const button = el('button', 'Dismiss', 'secondary');
+      const button = el('button', 'Dismiss', 'dismiss');
       button.type = 'button';
       button.addEventListener('click', () => dismiss([report.report_id]));
       item.append(button);
@@ -1142,6 +1157,8 @@ async function requestResponse(kind, removing, decision) {
     ? 'This response will be sent to each reporter whose open report is resolved by this action.'
     : 'This response will be sent for each selected report.';
   $('response-send').textContent = decision === 'permanent' ? action : `${action} and send response`;
+  $('response-send').className = decision === 'ban' || decision === 'permanent' || removing
+    ? 'danger' : decision === 'lift' ? '' : 'dismiss';
   dialog.returnValue = '';
   const result = new Promise((resolve) => {
     dialog.addEventListener('close', () => {

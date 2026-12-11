@@ -98,6 +98,8 @@ button {
 button:hover { background: var(--red-shade); }
 button.secondary { background: var(--surface); color: var(--text); box-shadow: none; }
 button.secondary:hover { background: var(--canvas); }
+button.dismiss, button.cancel { background: var(--red); color: #fff; }
+button.dismiss:hover, button.cancel:hover { background: var(--red-shade); }
 /* The app's remove actions are black. */
 button.danger { background: var(--danger); color: #fff; outline: 1px solid rgb(255 255 255 / 0.18); outline-offset: -1px; }
 button.danger:hover { background: #111; }
@@ -259,11 +261,12 @@ dialog.mods { width: min(560px, calc(100% - 32px)); max-width: none; }
 .dashboard {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  grid-template-rows: repeat(2, minmax(360px, 42dvh));
+  grid-template-rows: repeat(2, minmax(0, 42dvh));
   gap: 16px;
 }
 .dashboard-panel {
   display: flex; flex-direction: column; min-inline-size: 0; min-block-size: 0;
+  max-block-size: calc(100dvh - 16px);
   container-type: inline-size;
 }
 .new-cases { grid-column: 1; grid-row: 1 / 3; }
@@ -354,7 +357,7 @@ dialog.mods { width: min(560px, calc(100% - 32px)); max-width: none; }
 #ticket-popup .group-body { border-top: 1px solid #555; }
 
 @media (max-width: 1500px) {
-  .dashboard { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(3, minmax(320px, 40dvh)); }
+  .dashboard { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(3, minmax(0, 40dvh)); }
   .new-cases { grid-column: 1; grid-row: 1 / 3; }
   .dismissed-cases { grid-column: 2; grid-row: 1; }
   .removed-cases { grid-column: 2; grid-row: 2; }

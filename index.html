@@ -13,12 +13,12 @@
   <link rel="icon" type="image/png" href="images/icon.png">
   <link rel="preload" href="fonts/Manrope_400Regular.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="preload" href="fonts/Manrope_600SemiBold.ttf" as="font" type="font/ttf" crossorigin>
-  <link rel="stylesheet" href="style.css?v=20261212-lazy-tabs">
+  <link rel="stylesheet" href="style.css?v=20261212-counts-scroll">
   <!-- supabase-js 2.120.0, pinned and checked against its hash. -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"
     integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV"
     crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-  <script type="module" src="app.js?v=20261212-lazy-tabs"></script>
+  <script type="module" src="app.js?v=20261212-counts-scroll"></script>
 </head>
 <body>
   <header class="brandbar">
@@ -123,7 +123,7 @@
       <p id="response-hint" class="hint">The reporter will receive the selected response, action taken and your explanation. Do not include private account information.</p>
       <div class="dialog-actions">
         <button value="send" id="response-send">Dismiss and send response</button>
-        <button value="cancel" class="secondary" formnovalidate>Cancel</button>
+        <button value="cancel" class="cancel" formnovalidate>Cancel</button>
       </div>
     </form>
   </dialog>
@@ -134,7 +134,7 @@
     <p class="hint">This cannot be undone.</p>
     <form method="dialog" class="dialog-actions">
       <button value="delete" class="danger" id="confirm-action">Delete recipe</button>
-      <button value="cancel" class="secondary" autofocus>Cancel</button>
+      <button value="cancel" class="cancel" autofocus>Cancel</button>
     </form>
   </dialog>
 
@@ -157,7 +157,7 @@
     <p id="confirm-mod-body"></p>
     <form method="dialog" class="dialog-actions">
       <button value="confirm" id="confirm-mod-action"></button>
-      <button value="cancel" class="secondary" autofocus>Cancel</button>
+      <button value="cancel" class="cancel" autofocus>Cancel</button>
     </form>
   </dialog>
 
