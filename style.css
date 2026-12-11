@@ -56,6 +56,8 @@
 }
 .resolution { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--muted); display: grid; gap: 6px; }
 .resolution p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.group-actions label { display: grid; gap: 8px; width: 100%; }
+.group-actions textarea { width: 100%; min-height: 120px; padding: 12px; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--muted); border-radius: var(--r-control); resize: vertical; }
 body { margin: 0; background: var(--bg); color: var(--text); }
 h1, h2, h3, h4, h5 { margin: 0; font-weight: 600; line-height: 1.25; }
 p { margin: 0.25rem 0; }

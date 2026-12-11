@@ -32,6 +32,11 @@ const errorMessages = {
   not_signed_in: 'Your session has ended. Sign in again.',
   report_not_open: 'That report was already resolved. The list has been refreshed.',
   invalid_response: 'Choose a response and keep the explanation within 1,000 characters.',
+  protected_account: 'You cannot ban yourself or a moderator/admin account.',
+  already_banned: 'This cook is already banned. Open Ban Petition to review the case.',
+  petition_unavailable: 'This case is no longer available for that action. Refresh the queue.',
+  invalid_petition: 'Provide between 20 and 5,000 characters for the petition.',
+  delete_failed: 'Account deletion did not finish. The ban remains in force; retry from Ban Petition.',
   recipe_not_found: 'That recipe no longer exists. The list has been refreshed.',
   comment_not_found: 'That comment no longer exists. The list has been refreshed.',
   cook_not_found: 'That cook’s account no longer exists. The list has been refreshed.',
@@ -216,6 +221,7 @@ function appendResolution(item, report, kind) {
   const actions = {
     dismissed: 'Report dismissed', remove_recipe: 'Recipe permanently deleted',
     remove_comment: 'Comment permanently deleted', clear_cook_about: 'About Me cleared (account retained)',
+    ban_cook: 'Cook banned; profile and content hidden',
   };
   const history = el('div', null, 'resolution');
   history.append(el('strong', `Action: ${actions[action] ?? action}`));
@@ -245,6 +251,9 @@ function groupByRecipe(rows) {
 }
 
 async function loadReports() {
+  const banQueue = currentKind === 'ban-petitions' || currentKind === 'banned-users';
+  $('status-filters').hidden = banQueue;
+  if (banQueue) return loadBanCases();
   if (currentKind === 'comments') return loadCommentReports();
   if (currentKind === 'cooks') return loadCookReports();
   say('Loading reports…');
@@ -534,6 +543,10 @@ function renderCookGroup({ cook: row, reports }) {
     clear.type = 'button';
     clear.addEventListener('click', () => confirmClearAbout(row));
     actions.append(clear);
+    const ban = el('button', 'Ban this cook', 'danger');
+    ban.type = 'button';
+    ban.addEventListener('click', () => banCook(row));
+    actions.append(ban);
   }
   if (open.length > 1) {
     const all = el('button', `Dismiss all ${open.length}`, 'secondary');
@@ -760,11 +773,19 @@ async function attachPhoto(group) {
 
 // Collect feedback before resolving a report; the server delivers it atomically
 // with the action. Native dialog cancellation never sends a response.
-async function requestResponse(kind, removing) {
+async function requestResponse(kind, removing, decision) {
   const dialog = $('report-response');
   if (dialog.open || busy) return null;
   const noun = kind === 'cook' ? 'profile' : kind;
-  const options = removing
+  const decisionPresets = {
+    ban: [['harassment', 'Harassment or abusive behavior.'], ['unsafe_content', 'Repeated unsafe or harmful content.'],
+      ['spam', 'Repeated spam or misleading content.'], ['repeated_violations', 'Repeated violations of our community guidelines.']],
+    lift: [['appeal_accepted', 'The explanation and evidence support restoring access.'],
+      ['mistake_corrected', 'Further review found the ban was applied in error.'], ['insufficient_evidence', 'There is insufficient evidence to maintain the ban.']],
+    permanent: [['appeal_rejected', 'The petition did not provide sufficient evidence to overturn the ban.'],
+      ['serious_violation', 'The confirmed violation warrants permanent removal.'], ['repeated_violations', 'Repeated violations of our community guidelines.']],
+  };
+  const options = decisionPresets[decision] ?? (removing
     ? [
         ['policy_violation', `This ${noun} violated our community guidelines.`],
         ['inappropriate_content', `This ${noun} contained inappropriate content.`],
@@ -774,12 +795,14 @@ async function requestResponse(kind, removing) {
         ['no_violation', `We reviewed the ${noun} and found no guideline violation.`],
         ['insufficient_evidence', `We could not confirm a violation from the available information.`],
         ['duplicate', `This concern has already been reviewed.`],
-      ];
+      ]);
   $('response-code').replaceChildren(...options.map(([code, label]) => {
     const titles = {
       policy_violation: 'Guideline violation', inappropriate_content: 'Inappropriate content',
       spam: 'Spam or misleading content', no_violation: 'No guideline violation',
       insufficient_evidence: 'Insufficient evidence', duplicate: 'Already reviewed',
+      harassment: 'Harassment or abuse', unsafe_content: 'Unsafe or harmful content', repeated_violations: 'Repeated violations',
+      appeal_accepted: 'Petition accepted', mistake_corrected: 'Ban applied in error', appeal_rejected: 'Petition rejected', serious_violation: 'Serious violation',
     };
     const option = el('option', titles[code] ?? label);
     option.value = code;
@@ -791,12 +814,16 @@ async function requestResponse(kind, removing) {
   $('response-code').onchange = previewResponse;
   previewResponse();
   $('response-details').value = '';
-  const action = removing ? kind === 'cook' ? 'Clear About Me' : `Delete ${noun}` : 'Dismiss';
+  const action = decision === 'ban' ? 'Ban this cook' : decision === 'lift' ? 'Lift ban'
+    : decision === 'permanent' ? 'Permanently delete account' : removing ? kind === 'cook' ? 'Clear About Me' : `Delete ${noun}` : 'Dismiss';
   $('response-title').textContent = `${action} and notify reporter`;
-  $('response-summary').textContent = removing
+  $('response-summary').textContent = decision === 'ban'
+    ? 'The cook and reporters will receive different notices explaining the ban. The cook can sign in only to view messages, submit a petition or delete their account.'
+    : decision === 'lift' ? 'The cook will receive your explanation and regain account access.'
+    : decision === 'permanent' ? 'This permanently deletes the account, recipes, comments and photos. Only the moderation case record remains. This cannot be undone.' : removing
     ? 'This response will be sent to each reporter whose open report is resolved by this action.'
     : 'This response will be sent for each selected report.';
-  $('response-send').textContent = `${action} and send response`;
+  $('response-send').textContent = decision === 'permanent' ? action : `${action} and send response`;
   dialog.returnValue = '';
   const result = new Promise((resolve) => {
     dialog.addEventListener('close', () => {
@@ -880,6 +907,104 @@ async function removeRecipe(row) {
   await loadReports();
   const photos = data.photos_removed === 1 ? '1 photo' : `${data.photos_removed} photos`;
   responseSent(`Recipe and ${photos} deleted. Response sent for ${data.reports_resolved} report(s).`);
+}
+
+async function banCook(row) {
+  const response = await requestResponse('cook', true, 'ban');
+  if (!response || busy) return;
+  busy = true;
+  const result = await db.rpc('moderator_ban_cook', { p_cook_id: row.cook_id, ...response });
+  busy = false;
+  await loadReports();
+  if (result.error) say(messageFor(await errorCode(result.error)), 'error');
+  else responseSent('Cook banned. Notices sent. Case moved to Ban Petition.');
+}
+
+async function loadBanCases() {
+  say('Loading ban cases…');
+  const archived = currentKind === 'banned-users';
+  const result = await db.rpc('moderator_ban_cases', { p_archive: archived });
+  if (result.error) { say(messageFor(await errorCode(result.error)), 'error'); return; }
+  $('summary').textContent = archived ? 'Ban history, including permanently deleted accounts and lifted bans.' : 'Cases await a petition before a moderator decides whether to lift or make the ban permanent.';
+  $('groups').replaceChildren(...result.data.map(renderBanCase));
+  say(result.data.length ? '' : 'No ban cases here.');
+}
+
+function renderBanCase(row) {
+  const node = $('group-template').content.firstElementChild.cloneNode(true);
+  node.dataset.key = row.id;
+  node.querySelector('.title').textContent = `${row.display_name} (@${row.username})`;
+  node.querySelector('.byline').textContent = `Banned ${formatDate(row.created_at)} · Case ${row.id}`;
+  const statuses = { pending: 'Awaiting petition', appealed: 'Petition received', deleting: 'Deletion in progress', permanent: 'Account deleted', lifted: 'Ban lifted' };
+  node.querySelector('.badge').textContent = statuses[row.status] ?? row.status;
+  const content = node.querySelector('.recipe');
+  content.append(el('h3', 'Ban notice'), el('p', row.ban_message, 'details'));
+  if (row.petition) content.append(el('h3', 'Petition'), el('p', row.petition, 'details'),
+    el('p', `Received ${formatDate(row.petition_at)} · ${row.petition_channel}`, 'meta'));
+  if (row.decision_message) content.append(el('h3', 'Decision'), el('p', row.decision_message, 'details'));
+  const actions = node.querySelector('.group-actions');
+  if (row.status === 'pending' && row.cook_id) {
+    const label = el('label', 'Record a petition received by email');
+    const text = document.createElement('textarea');
+    text.maxLength = 5000;
+    text.rows = 4;
+    label.append(text);
+    const record = el('button', 'Record emailed petition', 'secondary');
+    record.type = 'button';
+    record.addEventListener('click', async () => {
+      if (busy) return;
+      if (text.value.trim().length < 20) { say('Please record at least 20 characters of the emailed petition.', 'error'); return; }
+      busy = true;
+      const result = await db.rpc('moderator_record_ban_petition', { p_case_id: row.id, p_petition: text.value });
+      busy = false;
+      await loadReports();
+      if (result.error) say(messageFor(await errorCode(result.error)), 'error');
+      else responseSent('Emailed petition recorded.');
+    });
+    actions.append(label, record);
+  }
+  if (row.status === 'appealed') {
+    const lift = el('button', 'Lift Ban', 'secondary');
+    lift.type = 'button';
+    lift.addEventListener('click', () => decideBan(row, 'lift'));
+    actions.append(lift);
+  }
+  if (row.status === 'appealed' || row.status === 'deleting') {
+    const permanent = el('button', row.status === 'deleting' ? 'Retry Permanent Ban' : 'Permanent Ban', 'danger');
+    permanent.type = 'button';
+    permanent.addEventListener('click', () => {
+      const dialog = $('confirm-delete');
+      $('confirm-title').textContent = 'Permanently delete this account?';
+      $('confirm-body').textContent = `@${row.username} and all their account data will be permanently deleted. The ban case remains for record keeping. This cannot be undone.`;
+      $('confirm-action').textContent = 'Continue to permanent ban';
+      dialog.returnValue = '';
+      dialog.onclose = () => { if (dialog.returnValue === 'delete') void decideBan(row, 'permanent'); };
+      dialog.showModal();
+    });
+    actions.append(permanent);
+  }
+  const reports = node.querySelector('.reports');
+  for (const report of row.reports ?? []) {
+    const item = el('li', null, 'report');
+    item.append(el('strong', reasonLabels[report.reason] ?? report.reason), el('p', report.details, 'details'),
+      el('p', `Reported ${formatDate(report.reported_at)} · ${report.report_id}`, 'meta'));
+    reports.append(item);
+  }
+  return node;
+}
+
+async function decideBan(row, decision) {
+  const response = await requestResponse('cook', true, decision);
+  if (!response || busy) return;
+  busy = true;
+  const result = decision === 'lift'
+    ? await db.rpc('moderator_lift_ban', { p_case_id: row.id, ...response })
+    : await db.functions.invoke('moderate-cook', { body: { case_id: row.id,
+        response_code: response.p_response_code, response_details: response.p_response_details } });
+  busy = false;
+  await loadReports();
+  if (result.error) say(messageFor(await errorCode(result.error)), 'error');
+  else responseSent(decision === 'lift' ? 'Ban lifted. Explanation sent to the cook.' : 'Account permanently deleted. Case retained in Banned Users.');
 }
 
 for (const radio of document.querySelectorAll('input[name="status"]')) {

@@ -14,7 +14,15 @@ The page is public. It holds only the project's publishable key and is useless w
 
 Never put the service-role or secret key in this page.
 
-## Reporter feedback
+## Cook bans and petitions
+
+Beside Clear About Me, Ban this cook opens reason presets and an optional explanation. The reporter and banned cook receive different system notices. The cook can sign in to read the reason and petition via their restricted profile or email luto2banpetition@gmail.com. The app hides normal routes, and restrictive RLS plus write triggers deny banned API access even with an existing token.
+
+Ban Petition lists awaiting/submitted petitions. Moderators can record a petition received by email. Lift Ban and Permanent Ban become available after a petition is recorded; a failed permanent deletion can be retried. Permanent Ban requires an irreversible confirmation and calls `moderate-cook`, which checks the moderator, prepares the case, removes Storage files, deletes the Auth user, and finalizes the retained case. Banned Users preserves permanent/self-deleted and lifted cases. No real accounts are banned/deleted during automated tests.
+
+The ban backend is deployed on staging and production. `moderate-cook` version 1 checks the caller's session and moderator role itself; its service-only database functions cannot be invoked by ordinary cooks. Publish the matching app update and moderator UI after deploying the database/endpoint changes.
+
+## Report response workflow
 
 Accepted reports generate a private inbox acknowledgement. Dismiss, delete recipe/comment and Clear About Me now collect a response preset and optional explanation (up to 1,000 characters) before resolving. The backend sends a result to each affected reporter in the same transaction as resolution. Cancelling the response dialog leaves reports open. Dismissal calls `moderator_resolve_report`; comment/profile removals use `moderator_remove_comment_with_response` / `moderator_clear_cook_about_with_response`. Recipe removal sends response fields to `moderate-recipe`. Deploy the matching database migration and Edge Function before deploying this page.
 
