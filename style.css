@@ -129,22 +129,6 @@ button:disabled { opacity: 0.5; cursor: progress; }
 /* Ticket numbers (R-1042, B-0007) are what reporters quote, so keep them easy to read. */
 .ticket { font-weight: 700; font-variant-numeric: tabular-nums; color: var(--teal); }
 
-/* ------------------------------------------------------------ toolbar */
-.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; margin: 12px 0 6px; }
-.toolbar h2 { font-size: 1.35rem; }
-.filters { display: flex; flex-wrap: wrap; gap: 8px; }
-/* Filter chips: surface by default, the app's yellow when selected. */
-.chip {
-  position: relative; display: inline-flex; align-items: center; min-height: 40px;
-  padding: 8px 14px; border-radius: var(--r-control); cursor: pointer;
-  background: var(--surface); color: var(--text); font-weight: 500;
-}
-.chip input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
-.chip:has(input:checked) { background: var(--yellow); color: var(--charcoal); font-weight: 600; }
-.chip:has(input:focus-visible) { outline: 3px solid var(--teal); outline-offset: 2px; }
-.toolbar #refresh { margin-left: auto; }
-.summary { color: var(--secondary); margin: 4px 0 16px; }
-
 /* ---------------------------------------------- accordion (one per recipe) */
 .group {
   background: var(--surface); border-radius: var(--r-card); box-shadow: var(--shadow);
@@ -248,7 +232,6 @@ dialog.mods { width: min(560px, calc(100% - 32px)); max-width: none; }
 @media (max-width: 40rem) {
   .brandbar-inner, main { padding-left: 16px; padding-right: 16px; }
   .columns { grid-template-columns: 1fr; }
-  .toolbar #refresh { margin-left: 0; }
   /* The name gets the full width; the badge and button sit under it. */
   .account-row { flex-wrap: wrap; }
   .account-info { flex-basis: 100%; }

@@ -13,12 +13,12 @@
   <link rel="icon" type="image/png" href="images/icon.png">
   <link rel="preload" href="fonts/Manrope_400Regular.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="preload" href="fonts/Manrope_600SemiBold.ttf" as="font" type="font/ttf" crossorigin>
-  <link rel="stylesheet" href="style.css?v=20261213-pages">
+  <link rel="stylesheet" href="style.css?v=20261214-cleanup">
   <!-- supabase-js 2.120.0, pinned and checked against its hash. -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"
     integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV"
     crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-  <script type="module" src="app.js?v=20261213-pages"></script>
+  <script type="module" src="app.js?v=20261214-cleanup"></script>
 </head>
 <body>
   <header class="brandbar">
@@ -82,26 +82,6 @@
           <div class="panel-heading"><h3 id="ban-status-title">Ban Status</h3><input type="search" class="panel-search" aria-label="Search ban status" placeholder="Search cases" autocomplete="off"><button type="button" class="panel-refresh" aria-label="Refresh ban status">↻</button></div>
           <div class="panel-list" role="list"></div>
         </section>
-      </div>
-      <div class="legacy-queue" hidden>
-      <div class="toolbar">
-        <h2>Reports</h2>
-        <div class="filters" role="radiogroup" aria-label="What was reported">
-          <label class="chip"><input type="radio" name="kind" value="recipes" checked> Recipes</label>
-          <label class="chip"><input type="radio" name="kind" value="comments"> Comments</label>
-          <label class="chip"><input type="radio" name="kind" value="cooks"> Cooks</label>
-          <label class="chip"><input type="radio" name="kind" value="ban-petitions"> Ban Petition</label>
-          <label class="chip"><input type="radio" name="kind" value="banned-users"> Ban Status</label>
-        </div>
-        <div id="status-filters" class="filters" role="radiogroup" aria-label="Which reports">
-          <label class="chip"><input type="radio" name="status" value="open" checked> Open</label>
-          <label class="chip"><input type="radio" name="status" value="dismissed"> Dismissed</label>
-          <label class="chip"><input type="radio" name="status" value="removed"> Removed</label>
-        </div>
-        <button type="button" id="refresh" class="secondary">Refresh</button>
-      </div>
-      <p id="summary" class="summary"></p>
-      <div id="groups"></div>
       </div>
     </section>
   </main>

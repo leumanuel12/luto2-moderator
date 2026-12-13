@@ -55,9 +55,8 @@ const when = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle
 const formatDate = (iso) => (iso ? when.format(new Date(iso)) : '');
 
 let currentStatus = 'open';
-// 'recipes', 'comments' or 'cooks': which kind of report the queue lists.
+// The status and kind of the ticket being acted on, set as tickets render or open.
 let currentKind = 'recipes';
-let reportRequest = 0;
 const panelRequests = new WeakMap();
 const panelCache = new WeakMap();
 const CACHE_MS = 30_000;
@@ -160,7 +159,6 @@ function showLogin(message = '') {
   $('login').hidden = false;
   $('login-error').textContent = message;
   $('password').value = '';
-  $('groups').replaceChildren();
   for (const panel of document.querySelectorAll('.dashboard-panel')) {
     panel.querySelector('.panel-list').replaceChildren();
   }
@@ -649,7 +647,7 @@ function groupKey(row) {
   return row.recipe_id ?? `gone:${row.recipe_owner_id ?? ''}:${row.recipe_title}`;
 }
 
-// Rows arrive newest first; group them by recipe in that order.
+// Group a page's rows by recipe, keeping their order.
 function groupByRecipe(rows) {
   const groups = new Map();
   for (const row of rows) {
@@ -660,92 +658,12 @@ function groupByRecipe(rows) {
   return [...groups.values()];
 }
 
-async function loadReports() {
-  const request = ++reportRequest;
-  const banQueue = currentKind === 'ban-petitions' || currentKind === 'banned-users';
-  $('status-filters').hidden = banQueue;
-  if (banQueue) return loadBanCases(request);
-  if (currentKind === 'comments') return loadCommentReports(request);
-  if (currentKind === 'cooks') return loadCookReports(request);
-  say('Loading reports…');
-  const { data, error } = await db.rpc('moderator_reports', { p_status: currentStatus, p_limit: 500 });
-  if (request !== reportRequest) return;
-  if (error) {
-    const code = await errorCode(error);
-    if (code === 'not_moderator') {
-      await signOutHere();
-      showLogin(messageFor(code));
-      say('');
-      return;
-    }
-    say(messageFor(code), 'error');
-    return;
-  }
-  const historyError = await attachResponses('recipe', data);
-  const violationError = await attachViolations(data, 'recipe_owner_id');
-  if (request !== reportRequest) return;
-  const groups = groupByRecipe(data);
-  const recipes = groups.length;
-  const noun = data.length === 1 ? 'report' : 'reports';
-  $('summary').textContent =
-    data.length === 0
-      ? `No ${currentStatus} reports.`
-      : `${data.length} ${currentStatus} ${noun} on ${recipes} recipe${recipes === 1 ? '' : 's'}` +
-        (data.length >= 500 ? ' (showing the newest 500).' : '.');
-  // Keep the row the moderator had open, if it is still listed.
-  const wasOpen = document.querySelector('#groups details[open]')?.dataset.key;
-  $('groups').replaceChildren(...groups.map(renderGroup));
-  say([historyError, violationError].filter(Boolean).join(' '), historyError || violationError ? 'error' : '');
-  const reopen = wasOpen && document.querySelector(`#groups details[data-key="${CSS.escape(wasOpen)}"]`);
-  if (reopen) reopen.open = true;
-}
-
 // ------------------------------------------------------- comment reports
 
 // A deleted comment has no id left; its reports keep the text, author and
 // recipe, so those group them instead.
 function commentKey(row) {
   return row.comment_id ?? `gone:${row.comment_author_id ?? ''}:${row.recipe_id ?? ''}:${row.comment_body}`;
-}
-
-async function loadCommentReports(request) {
-  say('Loading comment reports…');
-  const { data, error } = await db.rpc('moderator_comment_reports', { p_status: currentStatus, p_limit: 500 });
-  if (request !== reportRequest) return;
-  if (error) {
-    const code = await errorCode(error);
-    if (code === 'not_moderator') {
-      await signOutHere();
-      showLogin(messageFor(code));
-      say('');
-      return;
-    }
-    $('groups').replaceChildren();
-    $('summary').textContent = '';
-    say(messageFor(code), 'error');
-    return;
-  }
-  const historyError = await attachResponses('comment', data);
-  const violationError = await attachViolations(data, 'comment_author_id');
-  if (request !== reportRequest) return;
-  const groups = new Map();
-  for (const row of data) {
-    const key = commentKey(row);
-    if (!groups.has(key)) groups.set(key, { comment: row, reports: [] });
-    groups.get(key).reports.push(row);
-  }
-  const count = groups.size;
-  const noun = data.length === 1 ? 'report' : 'reports';
-  $('summary').textContent =
-    data.length === 0
-      ? `No ${currentStatus} comment reports.`
-      : `${data.length} ${currentStatus} ${noun} on ${count} comment${count === 1 ? '' : 's'}` +
-        (data.length >= 500 ? ' (showing the newest 500).' : '.');
-  const wasOpen = document.querySelector('#groups details[open]')?.dataset.key;
-  $('groups').replaceChildren(...[...groups.values()].map(renderCommentGroup));
-  say([historyError, violationError].filter(Boolean).join(' '), historyError || violationError ? 'error' : '');
-  const reopen = wasOpen && document.querySelector(`#groups details[data-key="${CSS.escape(wasOpen)}"]`);
-  if (reopen) reopen.open = true;
 }
 
 function renderCommentGroup({ comment: row, reports }) {
@@ -872,46 +790,6 @@ async function removeComment(row) {
 // so those group them instead.
 function cookKey(row) {
   return row.cook_id ?? `gone:${row.reported_username}`;
-}
-
-async function loadCookReports(request) {
-  say('Loading cook reports…');
-  const { data, error } = await db.rpc('moderator_cook_reports', { p_status: currentStatus, p_limit: 500 });
-  if (request !== reportRequest) return;
-  if (error) {
-    const code = await errorCode(error);
-    if (code === 'not_moderator') {
-      await signOutHere();
-      showLogin(messageFor(code));
-      say('');
-      return;
-    }
-    $('groups').replaceChildren();
-    $('summary').textContent = '';
-    say(messageFor(code), 'error');
-    return;
-  }
-  const historyError = await attachResponses('cook', data);
-  const violationError = await attachViolations(data, 'cook_id');
-  if (request !== reportRequest) return;
-  const groups = new Map();
-  for (const row of data) {
-    const key = cookKey(row);
-    if (!groups.has(key)) groups.set(key, { cook: row, reports: [] });
-    groups.get(key).reports.push(row);
-  }
-  const count = groups.size;
-  const noun = data.length === 1 ? 'report' : 'reports';
-  $('summary').textContent =
-    data.length === 0
-      ? `No ${currentStatus} cook reports.`
-      : `${data.length} ${currentStatus} ${noun} on ${count} cook${count === 1 ? '' : 's'}` +
-        (data.length >= 500 ? ' (showing the newest 500).' : '.');
-  const wasOpen = document.querySelector('#groups details[open]')?.dataset.key;
-  $('groups').replaceChildren(...[...groups.values()].map(renderCookGroup));
-  say([historyError, violationError].filter(Boolean).join(' '), historyError || violationError ? 'error' : '');
-  const reopen = wasOpen && document.querySelector(`#groups details[data-key="${CSS.escape(wasOpen)}"]`);
-  if (reopen) reopen.open = true;
 }
 
 function renderCookGroup({ cook: row, reports }) {
@@ -1382,19 +1260,6 @@ async function banCook(row) {
   else responseSent('Cook banned. Notices sent. Case moved to Ban Petition.');
 }
 
-async function loadBanCases(request) {
-  say('Loading ban cases…');
-  const archived = currentKind === 'banned-users';
-  const result = await db.rpc('moderator_ban_cases', { p_archive: archived });
-  if (request !== reportRequest) return;
-  if (result.error) { say(messageFor(await errorCode(result.error)), 'error'); return; }
-  const violationError = await attachViolations(result.data, 'original_cook_id');
-  if (request !== reportRequest) return;
-  $('summary').textContent = archived ? 'Ban history, including permanently deleted accounts and lifted bans.' : 'Cases await a petition before a moderator decides whether to lift or make the ban permanent.';
-  $('groups').replaceChildren(...result.data.map(renderBanCase));
-  say(violationError || (result.data.length ? '' : 'No ban cases here.'), violationError ? 'error' : '');
-}
-
 function renderBanCase(row) {
   const node = $('group-template').content.firstElementChild.cloneNode(true);
   node.dataset.key = row.id;
@@ -1474,21 +1339,6 @@ async function decideBan(row, decision) {
   if (result.error) say(messageFor(await errorCode(result.error)), 'error');
   else responseSent(decision === 'lift' ? 'Ban lifted. Explanation sent to the cook.' : 'Account permanently deleted. Case retained in Ban Status.');
 }
-
-for (const radio of document.querySelectorAll('input[name="status"]')) {
-  radio.addEventListener('change', () => {
-    currentStatus = radio.value;
-    loadReports();
-  });
-}
-for (const radio of document.querySelectorAll('input[name="kind"]')) {
-  radio.addEventListener('change', () => {
-    currentKind = radio.value;
-    $('groups').replaceChildren();
-    loadReports();
-  });
-}
-$('refresh').addEventListener('click', () => loadReports());
 
 // ------------------------------------------------------------ assign mods
 
