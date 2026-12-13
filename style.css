@@ -126,6 +126,8 @@ button:disabled { opacity: 0.5; cursor: progress; }
 .login button[type="submit"] { margin-top: 14px; min-height: 52px; padding: 16px; }
 
 .hint, .meta { color: var(--muted); font-size: 0.9rem; }
+/* Ticket numbers (R-1042, B-0007) are what reporters quote, so keep them easy to read. */
+.ticket { font-weight: 700; font-variant-numeric: tabular-nums; color: var(--teal); }
 
 /* ------------------------------------------------------------ toolbar */
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; margin: 12px 0 6px; }
@@ -319,6 +321,20 @@ dialog.mods { width: min(560px, calc(100% - 32px)); max-width: none; }
   overscroll-behavior: contain;
 }
 .panel-tabs:empty + .panel-list { border-radius: 14px; }
+/* Page controls stay visible under the scrolling list. */
+.panel-pager {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  min-block-size: 44px; padding-block-start: 8px;
+}
+.pager-status { flex: 1; color: var(--muted); font-size: .875rem; text-align: center; }
+.pager-button {
+  flex: 0 0 auto; min-block-size: 36px; padding: 6px 12px;
+  background: #2b2b2b; color: var(--teal); border: 1px solid #555; border-radius: 8px;
+  box-shadow: none; font-size: .875rem; font-weight: 600;
+}
+.pager-button:hover:not(:disabled) { background: #3a3a3a; }
+.pager-button:disabled { opacity: .4; cursor: default; }
+.pager-button:focus-visible { outline: 2px solid var(--yellow); outline-offset: 2px; }
 .ticket-row { position: relative; margin-block-end: 8px; }
 .panel-list .group {
   margin: 0; background: transparent; box-shadow: none;

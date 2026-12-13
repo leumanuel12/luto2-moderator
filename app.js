@@ -142,6 +142,11 @@ function showLogin(message = '') {
   for (const panel of document.querySelectorAll('.dashboard-panel')) {
     panelRequests.set(panel, (panelRequests.get(panel) ?? 0) + 1);
     panelCache.delete(panel);
+    clearTimeout(panelStates.get(panel)?.searchTimer);
+    panelStates.delete(panel);
+    panel.querySelector('.panel-search').value = '';
+    const pagerStatus = panel.querySelector('.pager-status');
+    if (pagerStatus) pagerStatus.textContent = '';
     if (panel.querySelector('.panel-tabs')) panel.dataset.kind = 'recipes';
     for (const category of dashboardKinds) showCategoryCount(panel, category.kind, null);
     for (const tab of panel.querySelectorAll('.panel-tab')) {
@@ -255,11 +260,30 @@ $('ticket-popup-content').addEventListener('click', () => {
 }, { capture: true });
 
 const dashboardKinds = [
-  { kind: 'recipes', rpc: 'moderator_reports', owner: 'recipe_owner_id', history: 'recipe' },
-  { kind: 'comments', rpc: 'moderator_comment_reports', owner: 'comment_author_id', history: 'comment' },
-  { kind: 'cooks', rpc: 'moderator_cook_reports', owner: 'cook_id', history: 'cook' },
+  { kind: 'recipes', rpc: 'moderator_reports_page', owner: 'recipe_owner_id', history: 'recipe' },
+  { kind: 'comments', rpc: 'moderator_comment_reports_page', owner: 'comment_author_id', history: 'comment' },
+  { kind: 'cooks', rpc: 'moderator_cook_reports_page', owner: 'cook_id', history: 'cook' },
 ];
+// Buckets show whole cases, 25 per page. The server orders them: New Cases and
+// Ban Petitions oldest first, the other buckets newest first.
+const PAGE_SIZE = 25;
+const SEARCH_DELAY_MS = 300;
 let countsRequest = 0;
+// Per bucket: its search text, and the page shown for each category tab.
+const panelStates = new WeakMap();
+
+function panelState(panel) {
+  let state = panelStates.get(panel);
+  if (!state) {
+    state = { search: '', pages: new Map(), searchTimer: undefined };
+    panelStates.set(panel, state);
+  }
+  return state;
+}
+
+function panelKind(panel) {
+  return panel.dataset.kind || panel.dataset.panel;
+}
 // Older browsers without named details still keep one ticket open per bucket.
 if (!Object.hasOwn(window.HTMLDetailsElement.prototype, 'name')) {
   document.addEventListener('toggle', (event) => {
@@ -294,21 +318,60 @@ function ticketRow(details) {
   return row;
 }
 
-function filterDashboardPanel(panel) {
-  const search = panel.querySelector('.panel-search').value.trim().toLocaleLowerCase();
-  const selected = panel.dataset.kind || 'recipes';
-  const rows = panel.querySelectorAll('.panel-list > .ticket-row');
-  let shown = 0;
-  for (const row of rows) {
-    const wrongKind = row.dataset.kind && row.dataset.kind !== selected;
-    row.hidden = wrongKind || !row.textContent.toLocaleLowerCase().includes(search);
-    if (!row.hidden) shown += 1;
-  }
+// The list holds only the selected tab's page, so this just explains an empty list.
+function showPanelEmpty(panel) {
   panel.querySelector('.panel-empty')?.remove();
-  if (!shown) {
-    const empty = el('p', panel.dataset.loadingKind === selected ? 'Loading cases…' : search ? 'No matching cases.' : 'No cases here.', 'panel-empty');
-    panel.querySelector('.panel-list').append(empty);
+  if (panel.querySelector('.panel-list > .ticket-row')) return;
+  const loading = panel.dataset.loadingKind === panelKind(panel);
+  const message = loading ? 'Loading cases…' : panelState(panel).search ? 'No matching cases.' : 'No cases here.';
+  panel.querySelector('.panel-list').append(el('p', message, 'panel-empty'));
+}
+
+// Page controls under each bucket: ‹ Prev · Page 2 of 5 · 117 cases · Next ›.
+function addPager(panel) {
+  const pager = el('nav', null, 'panel-pager');
+  pager.setAttribute('aria-label', `${panel.querySelector('h3').textContent} pages`);
+  const previous = el('button', '‹ Prev', 'pager-button');
+  previous.type = 'button';
+  previous.dataset.step = '-1';
+  previous.setAttribute('aria-label', 'Previous page');
+  const status = el('span', '', 'pager-status');
+  status.setAttribute('aria-live', 'polite');
+  const next = el('button', 'Next ›', 'pager-button');
+  next.type = 'button';
+  next.dataset.step = '1';
+  next.setAttribute('aria-label', 'Next page');
+  pager.append(previous, status, next);
+  pager.addEventListener('click', (event) => {
+    const button = event.target.closest('.pager-button');
+    if (!button || button.disabled) return;
+    const kind = panelKind(panel);
+    const pages = panelState(panel).pages;
+    pages.set(kind, Math.max(1, (pages.get(kind) ?? 1) + Number(button.dataset.step)));
+    void loadDashboardPanel(panel, false, true);
+  });
+  panel.querySelector('.panel-list').after(pager);
+  updatePager(panel, null);
+}
+
+// payload is null while a page loads, which disables both buttons.
+function updatePager(panel, payload) {
+  const pager = panel.querySelector('.panel-pager');
+  const [previous, status, next] = pager.children;
+  if (!payload) {
+    previous.disabled = true;
+    next.disabled = true;
+    return;
   }
+  const pages = Math.max(1, Math.ceil(payload.total / PAGE_SIZE));
+  const searching = Boolean(panelState(panel).search);
+  const cases = `${payload.total.toLocaleString()} ${searching ? 'matching ' : ''}case${payload.total === 1 ? '' : 's'}`;
+  // One page needs no page number or buttons, just the count.
+  status.textContent = pages > 1 ? `Page ${payload.page} of ${pages} · ${cases}` : cases;
+  previous.hidden = pages <= 1;
+  next.hidden = pages <= 1;
+  previous.disabled = payload.page <= 1;
+  next.disabled = payload.page >= pages;
 }
 
 function categoryCache(panel) {
@@ -340,96 +403,111 @@ async function loadDashboardCounts() {
   }
 }
 
-async function loadDashboardPanel(panel, invalidate = false) {
+// Show the selected tab's current page and search, from a fresh cache entry
+// when there is one. invalidate drops the bucket's cache (refresh or action);
+// toTop scrolls the list back up after a page change.
+async function loadDashboardPanel(panel, invalidate = false, toTop = false) {
   const request = (panelRequests.get(panel) ?? 0) + 1;
   panelRequests.set(panel, request);
-  const kind = panel.dataset.kind || panel.dataset.panel;
+  const kind = panelKind(panel);
+  const state = panelState(panel);
+  const page = state.pages.get(kind) ?? 1;
   const cache = categoryCache(panel);
-  if (invalidate && popupTicket?.panel === panel) closeTicketPopup();
-  if (invalidate) {
-    cache.clear();
-    panel.querySelector('.panel-list').replaceChildren();
-  }
+  if (invalidate) cache.clear();
+  const list = panel.querySelector('.panel-list');
   const refresh = panel.querySelector('.panel-refresh');
-  if (!invalidate && Date.now() - (cache.get(kind)?.fetchedAt ?? 0) < CACHE_MS) {
-    refresh.disabled = false;
-    panel.querySelector('.panel-list').removeAttribute('aria-busy');
-    filterDashboardPanel(panel);
+  const cached = cache.get(cacheKey(kind, page, state.search));
+  if (cached && Date.now() - cached.fetchedAt < CACHE_MS) {
+    renderDashboardPanel(panel, kind, cached, toTop);
     return;
   }
   if (popupTicket?.panel === panel) closeTicketPopup();
-  for (const row of panel.querySelectorAll(`.panel-list > .ticket-row[data-kind="${kind}"]`)) row.remove();
+  list.replaceChildren();
   refresh.disabled = true;
+  updatePager(panel, null);
   panel.dataset.loadingKind = kind;
-  panel.querySelector('.panel-list').setAttribute('aria-busy', 'true');
-  filterDashboardPanel(panel);
+  list.setAttribute('aria-busy', 'true');
+  showPanelEmpty(panel);
+  let loaded = null;
   try {
-    const loaded = await fetchDashboardPanel(panel, kind, request);
-    if (loaded && request === panelRequests.get(panel)) cache.set(kind, { fetchedAt: Date.now() });
+    loaded = await fetchDashboardPanel(panel, kind, page, state.search, request);
   } finally {
     if (request === panelRequests.get(panel)) {
       delete panel.dataset.loadingKind;
       refresh.disabled = false;
-      panel.querySelector('.panel-list').removeAttribute('aria-busy');
-      filterDashboardPanel(panel);
+      list.removeAttribute('aria-busy');
+      if (loaded) {
+        cache.set(cacheKey(kind, loaded.page, state.search), loaded);
+        renderDashboardPanel(panel, kind, loaded, toTop);
+      } else {
+        showPanelEmpty(panel);
+      }
     }
   }
 }
 
-async function fetchDashboardPanel(panel, kind, request) {
+function cacheKey(kind, page, search) {
+  return `${kind}|${page}|${search}`;
+}
+
+// One page from the server, with response history and violation counts
+// attached. Returns null when the request failed or was overtaken.
+async function fetchDashboardPanel(panel, kind, page, search, request) {
   const status = panel.dataset.panel;
   const isBanPanel = status === 'ban-petitions' || status === 'banned-users';
   const kindInfo = dashboardKinds.find((entry) => entry.kind === kind);
+  const paging = { p_search: search, p_page: page, p_page_size: PAGE_SIZE };
   const result = isBanPanel
-    ? await db.rpc('moderator_ban_cases', { p_archive: status === 'banned-users' })
-    : await db.rpc(kindInfo.rpc, { p_status: status, p_limit: 500 });
-  if (request !== panelRequests.get(panel)) return false;
+    ? await db.rpc('moderator_ban_cases_page', { p_archive: status === 'banned-users', ...paging })
+    : await db.rpc(kindInfo.rpc, { p_status: status, ...paging });
+  if (request !== panelRequests.get(panel)) return null;
   const error = result.error;
   if (error) {
     const code = await errorCode(error);
     if (code === 'not_moderator' || code === 'not_signed_in') {
       await signOutHere();
       showLogin(messageFor(code));
-      return false;
+      return null;
     }
     say(messageFor(code), 'error');
-    return false;
+    return null;
+  }
+  const total = Number(result.data.total_cases);
+  const rows = result.data.rows;
+  // An action or a narrower search can empty a later page: show the last page instead.
+  const lastPage = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  if (!rows.length && page > lastPage) {
+    panelState(panel).pages.set(kind, lastPage);
+    return fetchDashboardPanel(panel, kind, lastPage, search, request);
   }
 
-  const list = panel.querySelector('.panel-list');
-  const warnings = [];
-  if (isBanPanel) {
-    const rows = result.data;
-    const warning = await attachViolations(rows, 'original_cook_id');
-    if (warning) warnings.push(warning);
-    if (request !== panelRequests.get(panel)) return false;
-    const nodes = rows.map(renderBanCase);
-    for (const node of nodes) node.setAttribute('name', `tickets-${status}`);
-    if (popupTicket?.panel === panel) closeTicketPopup();
-    list.replaceChildren(...nodes.map(ticketRow));
-  } else {
-    const rows = result.data;
-    const [historyWarning, violationWarning] = await Promise.all([
-      attachResponses(kindInfo.history, rows),
-      attachViolations(rows, kindInfo.owner),
-    ]);
-    if (historyWarning) warnings.push(historyWarning);
-    if (violationWarning) warnings.push(violationWarning);
-    if (request !== panelRequests.get(panel)) return false;
+  const warnings = isBanPanel
+    ? [await attachViolations(rows, 'original_cook_id')]
+    : await Promise.all([attachResponses(kindInfo.history, rows), attachViolations(rows, kindInfo.owner)]);
+  if (request !== panelRequests.get(panel)) return null;
+  const shown = warnings.filter(Boolean);
+  if (shown.length) say([...new Set(shown)].join(' '), 'error');
+  return { fetchedAt: Date.now(), rows, total, page };
+}
+
+function renderDashboardPanel(panel, kind, payload, toTop) {
+  const status = panel.dataset.panel;
+  const isBanPanel = status === 'ban-petitions' || status === 'banned-users';
+  const nodes = isBanPanel ? payload.rows.map(renderBanCase) : dashboardGroups(kind, payload.rows);
+  for (const node of nodes) {
+    if (!isBanPanel) node.dataset.kind = kind;
+    node.setAttribute('name', `tickets-${status}`);
+  }
+  if (!isBanPanel) {
     currentStatus = status;
     currentKind = kind;
-    const nodes = dashboardGroups(kind, rows);
-    for (const node of nodes) {
-      node.dataset.kind = kind;
-      node.setAttribute('name', `tickets-${status}`);
-    }
-    if (popupTicket?.panel === panel) closeTicketPopup();
-    for (const row of list.querySelectorAll(`.ticket-row[data-kind="${kind}"]`)) row.remove();
-    list.append(...nodes.map(ticketRow));
   }
-  filterDashboardPanel(panel);
-  if (warnings.length) say([...new Set(warnings)].join(' '), 'error');
-  return true;
+  if (popupTicket?.panel === panel) closeTicketPopup();
+  const list = panel.querySelector('.panel-list');
+  list.replaceChildren(...nodes.map(ticketRow));
+  if (toTop) list.scrollTop = 0;
+  updatePager(panel, payload);
+  showPanelEmpty(panel);
 }
 
 async function loadDashboard(invalidate = false) {
@@ -454,13 +532,25 @@ for (const panel of document.querySelectorAll('.dashboard-panel')) {
         for (const button of tabs.querySelectorAll('.panel-tab')) {
           button.setAttribute('aria-selected', String(button === tab));
         }
-        filterDashboardPanel(panel);
-        void loadDashboardPanel(panel);
+        void loadDashboardPanel(panel, false, true);
       });
       return tab;
     }));
   }
-  panel.querySelector('.panel-search').addEventListener('input', () => filterDashboardPanel(panel));
+  addPager(panel);
+  // Search runs on the server across the whole bucket, after a short pause in
+  // typing, and starts every tab of this bucket again from page 1.
+  panel.querySelector('.panel-search').addEventListener('input', (event) => {
+    const state = panelState(panel);
+    clearTimeout(state.searchTimer);
+    state.searchTimer = setTimeout(() => {
+      const search = event.target.value.trim();
+      if (search === state.search) return;
+      state.search = search;
+      state.pages.clear();
+      void loadDashboardPanel(panel, false, true);
+    }, SEARCH_DELAY_MS);
+  });
   panel.querySelector('.panel-refresh').addEventListener('click', async () => {
     await Promise.all([loadDashboardPanel(panel, true), loadDashboardCounts()]);
   });
@@ -673,6 +763,7 @@ function renderCommentGroup({ comment: row, reports }) {
     (currentStatus === 'open'
       ? `last reported ${formatDate(newest.reported_at)}`
       : `resolved ${formatDate(newest.resolved_at)}`);
+  showRowTicket(node, 'C', reports);
   const shown = reports.length;
   node.querySelector('.badge').textContent = `${shown} ${currentStatus}`;
   node.querySelector('.badge').setAttribute('aria-label', `${shown} ${currentStatus} report${shown === 1 ? '' : 's'}`);
@@ -712,6 +803,7 @@ function renderCommentGroup({ comment: row, reports }) {
   for (const report of reports) {
     const item = el('li', null, 'report');
     const head = el('p', null, 'report-head');
+    appendTicket(head, 'C', report);
     head.append(el('strong', reasonLabels[report.reason] ?? report.reason));
     head.append(
       el('span', ` · by @${report.reporter_username ?? 'deleted account'} · ${formatDate(report.reported_at)}`, 'meta'),
@@ -835,6 +927,7 @@ function renderCookGroup({ cook: row, reports }) {
     (currentStatus === 'open'
       ? `last reported ${formatDate(newest.reported_at)}`
       : `resolved ${formatDate(newest.resolved_at)}`);
+  showRowTicket(node, 'K', reports);
   const shown = reports.length;
   node.querySelector('.badge').textContent = `${shown} ${currentStatus}`;
   node.querySelector('.badge').setAttribute('aria-label', `${shown} ${currentStatus} report${shown === 1 ? '' : 's'}`);
@@ -891,6 +984,7 @@ function renderCookGroup({ cook: row, reports }) {
   for (const report of reports) {
     const item = el('li', null, 'report');
     const head = el('p', null, 'report-head');
+    appendTicket(head, 'K', report);
     head.append(el('strong', reasonLabels[report.reason] ?? report.reason));
     head.append(
       el('span', ` · by @${report.reporter_username ?? 'deleted account'} · ${formatDate(report.reported_at)}`, 'meta'),
@@ -951,6 +1045,37 @@ async function clearAbout(row) {
   }
   await refreshReports();
   responseSent(`About Me cleared. Response sent for ${data} report(s).`);
+}
+
+// Ticket labels match the inbox notices: R-1042, C-1043, K-1044 and B-0007.
+function ticketLabel(prefix, number) {
+  return number === undefined || number === null ? null : `${prefix}-${number}`;
+}
+
+function banCaseLabel(number) {
+  return number === undefined || number === null ? null : `B-${String(number).padStart(4, '0')}`;
+}
+
+// Start a collapsed row's byline with its ticket: the case's first ticket, plus
+// how many more it has ("R-1042 +2"), with every number in the tooltip.
+function showRowTicket(node, prefix, reports) {
+  const numbers = reports.map((report) => report.ticket_no).filter((number) => number != null).sort((a, b) => a - b);
+  if (!numbers.length) return;
+  const all = numbers.map((number) => ticketLabel(prefix, number));
+  const label = el('span', all.length > 1 ? `${all[0]} +${all.length - 1}` : all[0], 'ticket');
+  label.title = `Tickets: ${all.join(', ')}`;
+  node.querySelector('.byline').prepend(label, ' · ');
+}
+
+function showRowCase(node, caseNo) {
+  const label = banCaseLabel(caseNo);
+  if (label) node.querySelector('.byline').prepend(el('span', label, 'ticket'), ' · ');
+}
+
+// Start a report line with its ticket number when the server sent one.
+function appendTicket(head, prefix, report) {
+  const label = ticketLabel(prefix, report.ticket_no);
+  if (label) head.append(el('span', label, 'ticket'), el('span', ' · ', 'meta'));
 }
 
 function el(tag, text, className) {
@@ -1025,6 +1150,7 @@ function renderGroup({ recipe: row, reports }) {
     (currentStatus === 'open'
       ? `last reported ${formatDate(newest.reported_at)}`
       : `resolved ${formatDate(newest.resolved_at)}`);
+  showRowTicket(node, 'R', reports);
   const shown = reports.length;
   node.querySelector('.badge').textContent = `${shown} ${currentStatus}`;
   node.querySelector('.badge').setAttribute('aria-label', `${shown} ${currentStatus} report${shown === 1 ? '' : 's'}`);
@@ -1056,6 +1182,7 @@ function renderGroup({ recipe: row, reports }) {
   for (const report of reports) {
     const item = el('li', null, 'report');
     const head = el('p', null, 'report-head');
+    appendTicket(head, 'R', report);
     head.append(el('strong', reasonLabels[report.reason] ?? report.reason));
     head.append(
       el(
@@ -1275,7 +1402,8 @@ function renderBanCase(row) {
   node.querySelector('.title').textContent = `${row.display_name} (@${row.username})`;
   const statuses = { pending: 'Awaiting petition', appealed: 'Petition received', deleting: 'Deletion in progress', permanent: 'Account deleted', lifted: 'Ban lifted' };
   node.querySelector('.byline').textContent = `${statuses[row.status] ?? row.status} · banned ${formatDate(row.created_at)}`;
-  node.querySelector('.counts').textContent = `Case ${row.id}`;
+  showRowCase(node, row.case_no);
+  node.querySelector('.counts').textContent = `Case ${banCaseLabel(row.case_no) ?? row.id}`;
   node.querySelector('.badge').textContent = statuses[row.status] ?? row.status;
   const content = node.querySelector('.recipe');
   content.append(el('h3', 'Ban notice'), el('p', row.ban_message, 'details'));
@@ -1327,7 +1455,7 @@ function renderBanCase(row) {
   for (const report of row.reports ?? []) {
     const item = el('li', null, 'report');
     item.append(el('strong', reasonLabels[report.reason] ?? report.reason), el('p', report.details, 'details'),
-      el('p', `Reported ${formatDate(report.reported_at)} · ${report.report_id}`, 'meta'));
+      el('p', `Reported ${formatDate(report.reported_at)} · ${ticketLabel('K', report.ticket_no) ?? report.report_id}`, 'meta'));
     reports.append(item);
   }
   return node;
