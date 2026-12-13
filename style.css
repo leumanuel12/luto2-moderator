@@ -276,6 +276,7 @@ dialog.mods { width: min(560px, calc(100% - 32px)); max-width: none; }
 }
 .panel-search::placeholder { color: var(--muted); opacity: 1; }
 .panel-search:focus { border-color: var(--teal); outline: none; }
+.panel-actions { flex: 0 0 auto; display: flex; gap: 6px; }
 .panel-refresh, .panel-expand, .ticket-popout {
   flex: 0 0 auto; display: grid; place-items: center;
   inline-size: 38px; block-size: 38px; min-block-size: 38px; padding: 0;

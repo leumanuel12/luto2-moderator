@@ -587,7 +587,11 @@ for (const panel of document.querySelectorAll('.dashboard-panel')) {
   addPager(panel);
   const expand = el('button', null, 'panel-expand');
   expand.type = 'button';
-  panel.querySelector('.panel-refresh').after(expand);
+  // Reload and expand sit together at the end of the heading.
+  const refresh = panel.querySelector('.panel-refresh');
+  const actions = el('span', null, 'panel-actions');
+  refresh.replaceWith(actions);
+  actions.append(refresh, expand);
   setExpandButton(panel, false);
   expand.addEventListener('click', () => {
     if (poppedBucket?.panel === panel) closeBucketPopup();
