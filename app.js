@@ -138,6 +138,7 @@ async function isAdmin() {
 function showLogin(message = '') {
   countsRequest++;
   closeTicketPopup();
+  closeBucketPopup();
   for (const panel of document.querySelectorAll('.dashboard-panel')) {
     panelRequests.set(panel, (panelRequests.get(panel) ?? 0) + 1);
     panelCache.delete(panel);
@@ -251,6 +252,54 @@ function openTicketPopup(button) {
 
 $('ticket-popup').addEventListener('close', restoreTicketPopup);
 $('ticket-popup-close').addEventListener('click', closeTicketPopup);
+// ------------------------------------------------- enlarged bucket popup
+// The expand button beside a bucket's refresh moves the whole bucket (tabs,
+// search, refresh, list and pager) into a large modal, and back on close.
+// Ticket popups and action dialogs open after it, so they stack above it.
+const EXPAND_ICONS = {
+  open: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>',
+  close: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>',
+};
+let poppedBucket = null;
+
+function setExpandButton(panel, expanded) {
+  const button = panel.querySelector('.panel-expand');
+  const name = panel.querySelector('.panel-heading h3').textContent;
+  button.innerHTML = expanded ? EXPAND_ICONS.close : EXPAND_ICONS.open;
+  button.setAttribute('aria-label', expanded ? `Close enlarged ${name}` : `Enlarge ${name}`);
+  button.title = expanded ? 'Close enlarged view' : 'Enlarge';
+}
+
+function openBucketPopup(panel) {
+  closeBucketPopup();
+  const placeholder = document.createComment('Bucket popup position');
+  panel.replaceWith(placeholder);
+  poppedBucket = { panel, placeholder };
+  const dialog = $('bucket-popup');
+  dialog.setAttribute('aria-labelledby', panel.querySelector('.panel-heading h3').id);
+  dialog.append(panel);
+  setExpandButton(panel, true);
+  dialog.showModal();
+  panel.querySelector('.panel-expand').focus();
+}
+
+function restoreBucketPopup() {
+  if (!poppedBucket) return;
+  const { panel, placeholder } = poppedBucket;
+  poppedBucket = null;
+  placeholder.replaceWith(panel);
+  setExpandButton(panel, false);
+  panel.querySelector('.panel-expand').focus();
+}
+
+function closeBucketPopup() {
+  const dialog = $('bucket-popup');
+  if (dialog.open) dialog.close();
+  restoreBucketPopup();
+}
+
+$('bucket-popup').addEventListener('close', restoreBucketPopup);
+
 $('ticket-popup-content').addEventListener('click', () => {
   if (!popupTicket) return;
   currentStatus = popupTicket.panel.dataset.panel;
@@ -536,6 +585,14 @@ for (const panel of document.querySelectorAll('.dashboard-panel')) {
     }));
   }
   addPager(panel);
+  const expand = el('button', null, 'panel-expand');
+  expand.type = 'button';
+  panel.querySelector('.panel-refresh').after(expand);
+  setExpandButton(panel, false);
+  expand.addEventListener('click', () => {
+    if (poppedBucket?.panel === panel) closeBucketPopup();
+    else openBucketPopup(panel);
+  });
   // Search runs on the server across the whole bucket, after a short pause in
   // typing, and starts every tab of this bucket again from page 1.
   panel.querySelector('.panel-search').addEventListener('input', (event) => {
@@ -934,20 +991,29 @@ function banCaseLabel(number) {
   return number === undefined || number === null ? null : `B-${String(number).padStart(4, '0')}`;
 }
 
-// Start a collapsed row's byline with its ticket: the case's first ticket, plus
-// how many more it has ("R-1042 +2"), with every number in the tooltip.
+// A collapsed row shows its case's first ticket in its own column, with how many
+// more it has under it ("+2 more") and every number in the tooltip.
 function showRowTicket(node, prefix, reports) {
   const numbers = reports.map((report) => report.ticket_no).filter((number) => number != null).sort((a, b) => a - b);
   if (!numbers.length) return;
   const all = numbers.map((number) => ticketLabel(prefix, number));
-  const label = el('span', all.length > 1 ? `${all[0]} +${all.length - 1}` : all[0], 'ticket');
-  label.title = `Tickets: ${all.join(', ')}`;
-  node.querySelector('.byline').prepend(label, ' · ');
+  const cell = rowTicketCell(node, all[0]);
+  if (all.length > 1) cell.append(el('span', `+${all.length - 1} more`, 'row-ticket-more'));
+  cell.title = `Tickets: ${all.join(', ')}`;
 }
 
 function showRowCase(node, caseNo) {
   const label = banCaseLabel(caseNo);
-  if (label) node.querySelector('.byline').prepend(el('span', label, 'ticket'), ' · ');
+  if (label) rowTicketCell(node, label);
+}
+
+// The row's first column: its ticket (or ban case) number, then title and
+// description in the second.
+function rowTicketCell(node, label) {
+  const cell = el('span', null, 'row-ticket');
+  cell.append(el('span', label, 'ticket'));
+  node.querySelector('.summary-text').before(cell);
+  return cell;
 }
 
 // Start a report line with its ticket number when the server sent one.

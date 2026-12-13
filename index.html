@@ -13,12 +13,12 @@
   <link rel="icon" type="image/png" href="images/icon.png">
   <link rel="preload" href="fonts/Manrope_400Regular.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="preload" href="fonts/Manrope_600SemiBold.ttf" as="font" type="font/ttf" crossorigin>
-  <link rel="stylesheet" href="style.css?v=20261214-cleanup">
+  <link rel="stylesheet" href="style.css?v=20261214-expand">
   <!-- supabase-js 2.120.0, pinned and checked against its hash. -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"
     integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV"
     crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-  <script type="module" src="app.js?v=20261214-cleanup"></script>
+  <script type="module" src="app.js?v=20261214-expand"></script>
 </head>
 <body>
   <header class="brandbar">
@@ -140,6 +140,9 @@
       <button value="cancel" class="cancel" autofocus>Cancel</button>
     </form>
   </dialog>
+
+  <!-- The expand button moves a whole bucket in here; ticket popups open above it. -->
+  <dialog id="bucket-popup" closedby="closerequest"></dialog>
 
   <dialog id="ticket-popup" aria-label="Ticket details" closedby="closerequest">
     <button type="button" id="ticket-popup-close" class="secondary" aria-label="Close ticket popup" autofocus>Close</button>
